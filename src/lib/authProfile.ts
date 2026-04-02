@@ -30,6 +30,40 @@ export function publicUserRowToProfile(row: PublicUserRow): UserProfile {
   };
 }
 
+export type UserTableStats = Pick<PublicUserRow, 'posts' | 'followers' | 'following'>;
+
+/** Loads `posts` / `followers` / `following` from `public.users` (requires authenticated session + RLS). */
+export async function fetchUserStatsByUsername(
+  username: string,
+): Promise<{ ok: true; stats: UserTableStats } | { ok: false; message: string }> {
+  const trimmed = username.trim();
+  if (!trimmed) {
+    return { ok: false, message: 'Empty username.' };
+  }
+
+  const { data, error } = await supabase
+    .from('users')
+    .select('posts, followers, following')
+    .eq('username', trimmed)
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, message: error.message ?? 'Could not load profile stats.' };
+  }
+  if (!data) {
+    return { ok: false, message: 'User not found.' };
+  }
+
+  return {
+    ok: true,
+    stats: {
+      posts: data.posts ?? 0,
+      followers: data.followers ?? 0,
+      following: data.following ?? 0,
+    },
+  };
+}
+
 function normalizeEducation(edu: Education | undefined): Education | null {
   if (!edu) return null;
   const degree = edu.degree?.trim() ?? '';
