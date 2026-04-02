@@ -306,6 +306,7 @@ export default function PawchioApp() {
       caption,
       likes: 0,
       comments: 0,
+      ...(isSupabaseConfigured ? { commentList: [] } : {}),
       timestamp: 'Just now',
     };
 

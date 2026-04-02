@@ -26,7 +26,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
-import { adjustPostLikesInSupabase } from '../lib/posts';
+import {
+  adjustPostLikesInSupabase,
+  appendPostCommentToSupabase,
+} from '../lib/posts';
 import { Post } from '../types';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
 import {
@@ -160,20 +163,28 @@ function PostCard({
   const [showOptions, setShowOptions] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState('');
-  const [commentEntries, setCommentEntries] = useState(() => [
-    {
-      id: `${post.id}-comment-1`,
-      author: 'daily_walks',
-      body: `${post.petName} looks so happy here.`,
-    },
-    {
-      id: `${post.id}-comment-2`,
-      author: 'park_pals',
-      body: 'This just made my day.',
-    },
-  ]);
+  const [commentEntries, setCommentEntries] = useState(() =>
+    post.commentList !== undefined
+      ? post.commentList.map((c) => ({ ...c }))
+      : [
+          {
+            id: `${post.id}-comment-1`,
+            author: 'daily_walks',
+            body: `${post.petName} looks so happy here.`,
+          },
+          {
+            id: `${post.id}-comment-2`,
+            author: 'park_pals',
+            body: 'This just made my day.',
+          },
+        ],
+  );
 
   const isOwnPost = isViewerPostAuthor(post, viewerAuthUserId, viewerUsername);
+
+  const viewerHasCommented =
+    Boolean(viewerAuthUserId) &&
+    commentEntries.some((c) => c.authorUserId === viewerAuthUserId);
 
   const handleLike = () => {
     if (isOwnPost) {
@@ -206,16 +217,39 @@ function PostCard({
       return;
     }
 
-    setCommentEntries((current) => [
-      ...current,
-      {
-        id: `${post.id}-comment-${Date.now()}`,
-        author: 'you',
-        body: nextComment,
-      },
-    ]);
+    if (viewerHasCommented) {
+      showAppNotice(
+        'Already commented',
+        'You can only leave one comment on this post.',
+      );
+      return;
+    }
+
+    const prevEntries = commentEntries;
+    const prevCount = commentCount;
+    const prevText = commentText;
+    const tempId = `${post.id}-comment-${Date.now()}`;
+
+    const newEntry = {
+      id: tempId,
+      author: viewerUsername,
+      body: nextComment,
+      ...(viewerAuthUserId ? { authorUserId: viewerAuthUserId } : {}),
+    };
+
+    setCommentEntries((current) => [...current, newEntry]);
     setCommentCount((current) => current + 1);
     setCommentText('');
+
+    void (async () => {
+      const result = await appendPostCommentToSupabase(post.id, nextComment);
+      if (!result.ok) {
+        setCommentEntries(prevEntries);
+        setCommentCount(prevCount);
+        setCommentText(prevText);
+        showAppNotice('Could not post comment', result.message);
+      }
+    })();
   };
 
   const handleSharePost = async () => {
@@ -317,12 +351,20 @@ function PostCard({
       >
         <Text style={styles.dialogTitle}>Comments</Text>
         <Text style={styles.dialogSubtitle}>
-          Reply to {post.username}'s moment with {post.petName}.
+          {viewerHasCommented
+            ? 'You already commented on this post.'
+            : `Reply to ${post.username}'s moment with ${post.petName}.`}
         </Text>
         <View style={styles.commentList}>
           {commentEntries.map((comment) => (
             <View key={comment.id} style={styles.commentRow}>
-              <Text style={styles.commentAuthor}>{comment.author}</Text>
+              <Text style={styles.commentAuthor}>
+                {comment.authorUserId &&
+                viewerAuthUserId &&
+                comment.authorUserId === viewerAuthUserId
+                  ? 'you'
+                  : comment.author}
+              </Text>
               <Text style={styles.commentBody}>{comment.body}</Text>
             </View>
           ))}
@@ -330,9 +372,12 @@ function PostCard({
         <InputField
           value={commentText}
           onChangeText={setCommentText}
-          placeholder="Add a comment..."
+          placeholder={
+            viewerHasCommented ? 'One comment per post' : 'Add a comment...'
+          }
           multiline
           numberOfLines={3}
+          editable={!viewerHasCommented}
         />
         <View style={styles.dialogButtonRow}>
           <AppButton
@@ -346,6 +391,7 @@ function PostCard({
             label="Post Comment"
             fullWidth
             style={{ flex: 1 }}
+            disabled={viewerHasCommented}
             onPress={handleCommentSubmit}
           />
         </View>

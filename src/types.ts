@@ -21,6 +21,14 @@ export interface Pet {
   bio: string;
 }
 
+export type PostCommentItem = {
+  id: string;
+  author: string;
+  body: string;
+  /** Supabase auth user id of the commenter when loaded from the feed. */
+  authorUserId?: string;
+};
+
 export interface Post {
   id: string;
   username: string;
@@ -31,7 +39,10 @@ export interface Post {
   image: string;
   caption: string;
   likes: number;
+  /** Number of comments (from Supabase JSON array length). */
   comments: number;
+  /** Parsed from `posts.comments` JSON text when using Supabase. */
+  commentList?: PostCommentItem[];
   timestamp: string;
 }
 

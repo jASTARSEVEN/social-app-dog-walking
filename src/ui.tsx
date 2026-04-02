@@ -341,6 +341,7 @@ export function InputField({
   secureTextEntry = false,
   autoCapitalize = 'sentences',
   autoCorrect = false,
+  editable = true,
 }: {
   label?: string;
   placeholder?: string;
@@ -355,6 +356,7 @@ export function InputField({
   secureTextEntry?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
+  editable?: boolean;
 }) {
   return (
     <View style={[styles.fieldGroup, style]}>
@@ -372,6 +374,7 @@ export function InputField({
           secureTextEntry={secureTextEntry}
           autoCapitalize={autoCapitalize}
           autoCorrect={autoCorrect}
+          editable={editable}
           style={[
             styles.textInput,
             multiline && styles.textAreaInput,

@@ -1,4 +1,4 @@
-import type { Post } from '../types';
+import type { Post, PostCommentItem } from '../types';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 const UUID_RE =
@@ -59,10 +59,43 @@ type PostRowWithAuthor = {
   image_url: string;
   pet_name: string;
   likes: number;
-  comments: number;
+  comments: string | null;
   created_at: string;
   users: PostAuthorJoin | PostAuthorJoin[];
 };
+
+function parsePostCommentsJson(raw: string | null | undefined): {
+  count: number;
+  list: PostCommentItem[];
+} {
+  if (raw == null || !String(raw).trim()) {
+    return { count: 0, list: [] };
+  }
+  try {
+    const parsed: unknown = JSON.parse(String(raw));
+    if (!Array.isArray(parsed)) {
+      return { count: 0, list: [] };
+    }
+    const list: PostCommentItem[] = [];
+    for (let i = 0; i < parsed.length; i += 1) {
+      const item = parsed[i];
+      if (!item || typeof item !== 'object') continue;
+      const o = item as Record<string, unknown>;
+      const body = typeof o.body === 'string' ? o.body : '';
+      if (!body.trim()) continue;
+      list.push({
+        id: typeof o.id === 'string' ? o.id : `comment-${i}`,
+        author: typeof o.username === 'string' ? o.username : 'user',
+        body,
+        authorUserId:
+          typeof o.user_id === 'string' ? o.user_id : undefined,
+      });
+    }
+    return { count: list.length, list };
+  } catch {
+    return { count: 0, list: [] };
+  }
+}
 
 function formatRelativePostTime(iso: string): string {
   const then = new Date(iso).getTime();
@@ -98,6 +131,7 @@ function authorFromPostRow(row: PostRowWithAuthor): { username: string; avatar: 
 
 function mapPostRowToPost(row: PostRowWithAuthor): Post {
   const { username, avatar } = authorFromPostRow(row);
+  const { count, list } = parsePostCommentsJson(row.comments);
   return {
     id: row.id,
     username,
@@ -107,7 +141,8 @@ function mapPostRowToPost(row: PostRowWithAuthor): Post {
     image: row.image_url,
     caption: row.caption,
     likes: row.likes ?? 0,
-    comments: row.comments ?? 0,
+    comments: count,
+    commentList: list,
     timestamp: formatRelativePostTime(row.created_at),
   };
 }
@@ -188,6 +223,42 @@ export async function adjustPostLikesInSupabase(
       ok: false,
       message: error.message ?? 'Could not update likes.',
     };
+  }
+
+  return { ok: true };
+}
+
+export type AppendPostCommentResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+export async function appendPostCommentToSupabase(
+  postId: string,
+  body: string,
+): Promise<AppendPostCommentResult> {
+  if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
+    return { ok: true };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return { ok: false, message: 'Sign in to comment.' };
+  }
+
+  const { error } = await supabase.rpc('append_post_comment', {
+    p_post_id: postId,
+    p_body: body,
+  });
+
+  if (error) {
+    const raw = error.message ?? 'Could not save your comment.';
+    const message = raw.includes('already_commented')
+      ? 'You can only leave one comment on this post.'
+      : raw;
+    return { ok: false, message };
   }
 
   return { ok: true };
