@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   StyleSheet,
   Text,
@@ -31,7 +34,7 @@ import {
   appendPostCommentToSupabase,
   setPostBookmarkInSupabase,
 } from '../lib/posts';
-import { Post } from '../types';
+import { Post, PostCommentItem } from '../types';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
 import {
   AppButton,
@@ -62,26 +65,18 @@ export function HomeFeed({
   onOpenSearch: () => void;
   onOpenNotifications: () => void;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
-  const lastScrollY = useRef(0);
+  const collapseProgress = useRef(new Animated.Value(0)).current;
 
-  const handleScroll = (event: any) => {
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const currentScrollY = event.nativeEvent.contentOffset.y;
-    const scrollingDown = currentScrollY > lastScrollY.current;
-
-    if (currentScrollY > 100 && scrollingDown) {
-      setCollapsed(true);
-    } else if (currentScrollY < 100 || !scrollingDown) {
-      setCollapsed(false);
-    }
-
-    lastScrollY.current = currentScrollY;
+    const nextProgress = Math.min(Math.max(currentScrollY / 56, 0), 1);
+    collapseProgress.setValue(nextProgress);
   };
 
   return (
     <ScreenScrollView
       backgroundColor={colors.background}
-      stickyHeaderIndices={[0, 1]}
+      stickyHeaderIndices={[1]}
       onScroll={handleScroll}
       contentContainerStyle={{ paddingTop: 0 }}
     >
@@ -115,7 +110,7 @@ export function HomeFeed({
           weeklyProgress={18.4}
           weeklyGoal={25}
           recentBadges={['🏃', '⚡', '🔥']}
-          isCollapsed={collapsed}
+          collapseProgress={collapseProgress}
           onPress={onExpandWalking}
         />
       </View>
@@ -164,7 +159,7 @@ function PostCard({
   const [showOptions, setShowOptions] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState('');
-  const [commentEntries, setCommentEntries] = useState(() =>
+  const [commentEntries, setCommentEntries] = useState<PostCommentItem[]>(() =>
     post.commentList !== undefined
       ? post.commentList.map((c) => ({ ...c }))
       : [
@@ -465,7 +460,7 @@ export function CompactWalkingBar({
   weeklyGoal,
   recentBadges,
   onPress,
-  isCollapsed = false,
+  collapseProgress,
 }: {
   todayDistance: number;
   lifetimeDistance: number;
@@ -473,76 +468,241 @@ export function CompactWalkingBar({
   weeklyGoal: number;
   recentBadges: string[];
   onPress: () => void;
-  isCollapsed?: boolean;
+  collapseProgress: Animated.Value;
 }) {
   const progress = Math.min((weeklyProgress / weeklyGoal) * 100, 100);
+  const cardPaddingVertical = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [14, 10],
+    extrapolate: 'clamp',
+  });
+  const iconScale = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.8],
+    extrapolate: 'clamp',
+  });
+  const iconBubbleSize = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [40, 32],
+    extrapolate: 'clamp',
+  });
+  const iconBubbleRadius = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [20, 16],
+    extrapolate: 'clamp',
+  });
+  const arrowScale = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.82],
+    extrapolate: 'clamp',
+  });
+  const arrowBubbleSize = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [34, 28],
+    extrapolate: 'clamp',
+  });
+  const arrowBubbleRadius = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [17, 14],
+    extrapolate: 'clamp',
+  });
+  const metricValueSize = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [30, 22],
+    extrapolate: 'clamp',
+  });
+  const metricValueLineHeight = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [34, 26],
+    extrapolate: 'clamp',
+  });
+  const metricLabelSize = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [15, 12],
+    extrapolate: 'clamp',
+  });
+  const metricLabelLineHeight = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [22, 16],
+    extrapolate: 'clamp',
+  });
+  const metricLabelOffset = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [2, 0],
+    extrapolate: 'clamp',
+  });
+  const openOpacity = collapseProgress.interpolate({
+    inputRange: [0, 0.7, 1],
+    outputRange: [1, 0.2, 0],
+    extrapolate: 'clamp',
+  });
+  const openTranslateX = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 8],
+    extrapolate: 'clamp',
+  });
+  const openWidth = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [32, 0],
+    extrapolate: 'clamp',
+  });
+  const detailsOpacity = collapseProgress.interpolate({
+    inputRange: [0, 0.7, 1],
+    outputRange: [1, 0.2, 0],
+    extrapolate: 'clamp',
+  });
+  const detailsMaxHeight = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [76, 0],
+    extrapolate: 'clamp',
+  });
+  const detailsTranslateY = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -8],
+    extrapolate: 'clamp',
+  });
+  const detailsMarginTop = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [8, 0],
+    extrapolate: 'clamp',
+  });
 
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [pressed && { opacity: 0.95 }]}>
-      <Card style={[styles.walkingCard, isCollapsed && styles.walkingCardCollapsed]}>
+      <Card style={styles.walkingCard}>
         <LinearGradient
           colors={[colors.primary, '#5B7FE8']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
-          style={[styles.walkingGradient, isCollapsed && styles.walkingGradientCollapsed]}
+          style={styles.walkingGradient}
         >
-          <View style={styles.walkingTopRow}>
-            <View style={styles.walkingLeft}>
-              <View style={[styles.walkingIconBubble, isCollapsed && styles.walkingIconBubbleCollapsed]}>
-                <Footprints size={isCollapsed ? 16 : 20} color={colors.white} />
-              </View>
-              <View>
-                <View style={styles.walkingMetricRow}>
-                  <Text style={[styles.walkingMetricValue, isCollapsed && styles.walkingMetricValueCollapsed]}>
-                    {todayDistance}
-                  </Text>
-                  <Text style={[styles.walkingMetricLabel, isCollapsed && styles.walkingMetricLabelCollapsed]}>
-                    km today
-                  </Text>
+          <Animated.View
+            style={[
+              styles.walkingGradientContent,
+              { paddingVertical: cardPaddingVertical },
+            ]}
+          >
+            <View style={styles.walkingTopRow}>
+              <View style={styles.walkingLeft}>
+                <Animated.View
+                  style={[
+                    styles.walkingIconBubble,
+                    {
+                      width: iconBubbleSize,
+                      height: iconBubbleSize,
+                      borderRadius: iconBubbleRadius,
+                      transform: [{ scale: iconScale }],
+                    },
+                  ]}
+                >
+                  <Footprints size={18} color={colors.white} />
+                </Animated.View>
+                <View style={styles.walkingMetricBlock}>
+                  <View style={styles.walkingMetricRow}>
+                    <Animated.Text
+                      style={[
+                        styles.walkingMetricValue,
+                        {
+                          fontSize: metricValueSize,
+                          lineHeight: metricValueLineHeight,
+                        },
+                      ]}
+                    >
+                      {todayDistance}
+                    </Animated.Text>
+                    <Animated.Text
+                      style={[
+                        styles.walkingMetricLabel,
+                        {
+                          fontSize: metricLabelSize,
+                          lineHeight: metricLabelLineHeight,
+                          marginBottom: metricLabelOffset,
+                        },
+                      ]}
+                    >
+                      km today
+                    </Animated.Text>
+                  </View>
                 </View>
-                {!isCollapsed ? (
-                  <Text style={styles.walkingLifetimeText}>{lifetimeDistance} km lifetime</Text>
+              </View>
+
+              <View style={styles.walkingCtaWrap}>
+                <Animated.View
+                  style={[
+                    styles.walkingOpenWrap,
+                    {
+                      opacity: openOpacity,
+                      width: openWidth,
+                      transform: [{ translateX: openTranslateX }],
+                    },
+                  ]}
+                >
+                  <Text style={styles.walkingOpenText}>Open</Text>
+                </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.walkingArrowBubble,
+                    {
+                      width: arrowBubbleSize,
+                      height: arrowBubbleSize,
+                      borderRadius: arrowBubbleRadius,
+                      transform: [{ scale: arrowScale }],
+                    },
+                  ]}
+                >
+                  <ChevronRight size={16} color={colors.white} />
+                </Animated.View>
+              </View>
+            </View>
+
+            <Animated.View
+              style={[
+                styles.walkingDetailsWrap,
+                {
+                  opacity: detailsOpacity,
+                  maxHeight: detailsMaxHeight,
+                  marginTop: detailsMarginTop,
+                  transform: [{ translateY: detailsTranslateY }],
+                },
+              ]}
+            >
+              <View style={styles.walkingSummaryRow}>
+                <Text style={styles.walkingLifetimeText}>{lifetimeDistance} km lifetime</Text>
+                {recentBadges.length ? (
+                  <View style={styles.walkingBadgeGroup}>
+                    <Text style={styles.walkingBadgeCaption}>Recent</Text>
+                    <View style={styles.walkingBadgeRow}>
+                      {recentBadges.slice(0, 3).map((badge) => (
+                        <View key={badge} style={styles.walkingEmojiBadge}>
+                          <Text style={styles.walkingEmojiText}>{badge}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
                 ) : null}
               </View>
-            </View>
 
-            <View style={styles.walkingRight}>
-              {!isCollapsed ? (
-                <View style={styles.walkingBadgeRow}>
-                  {recentBadges.slice(0, 3).map((badge) => (
-                    <View key={badge} style={styles.walkingEmojiBadge}>
-                      <Text style={styles.walkingEmojiText}>{badge}</Text>
-                    </View>
-                  ))}
+              <View style={styles.walkingProgressWrap}>
+                <View style={styles.walkingProgressHeader}>
+                  <Text style={styles.walkingProgressText}>Weekly Goal</Text>
+                  <Text style={styles.walkingProgressText}>
+                    {weeklyProgress}/{weeklyGoal} km
+                  </Text>
                 </View>
-              ) : null}
-              <View style={[styles.walkingArrowBubble, isCollapsed && styles.walkingArrowBubbleCollapsed]}>
-                <ChevronRight size={isCollapsed ? 14 : 18} color={colors.white} />
+                <View style={styles.walkingProgressTrack}>
+                  <LinearGradient
+                    colors={['#FDE047', '#FACC15']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[
+                      styles.walkingProgressFill,
+                      { width: `${progress}%` },
+                    ]}
+                  />
+                </View>
               </View>
-            </View>
-          </View>
-
-          {!isCollapsed ? (
-            <View style={styles.walkingProgressWrap}>
-              <View style={styles.walkingProgressHeader}>
-                <Text style={styles.walkingProgressText}>Weekly Goal</Text>
-                <Text style={styles.walkingProgressText}>
-                  {weeklyProgress}/{weeklyGoal} km
-                </Text>
-              </View>
-              <View style={styles.walkingProgressTrack}>
-                <LinearGradient
-                  colors={['#FDE047', '#FACC15']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={[
-                    styles.walkingProgressFill,
-                    { width: `${progress}%` },
-                  ]}
-                />
-              </View>
-            </View>
-          ) : null}
+            </Animated.View>
+          </Animated.View>
         </LinearGradient>
       </Card>
     </Pressable>
@@ -796,25 +956,28 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     overflow: 'hidden',
   },
-  walkingCardCollapsed: {
-    marginTop: 0,
-  },
   walkingGradient: {
-    padding: 14,
+    overflow: 'hidden',
   },
-  walkingGradientCollapsed: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+  walkingGradientContent: {
+    paddingHorizontal: 14,
   },
   walkingTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: spacing.md,
   },
   walkingLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+    flex: 1,
+    minWidth: 0,
+  },
+  walkingMetricBlock: {
+    flexShrink: 1,
+    minWidth: 0,
   },
   walkingIconBubble: {
     width: 40,
@@ -824,59 +987,68 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  walkingIconBubbleCollapsed: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-  },
   walkingMetricRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 6,
   },
   walkingMetricValue: {
-    fontSize: 30,
-    lineHeight: 34,
     fontWeight: '700',
     color: colors.white,
   },
-  walkingMetricValueCollapsed: {
-    fontSize: 22,
-    lineHeight: 26,
-  },
   walkingMetricLabel: {
-    ...typography.body,
     color: 'rgba(255,255,255,0.85)',
-    marginBottom: 2,
-  },
-  walkingMetricLabelCollapsed: {
-    fontSize: 12,
-    lineHeight: 16,
   },
   walkingLifetimeText: {
     ...typography.caption,
     color: 'rgba(255,255,255,0.72)',
-    marginTop: 2,
   },
-  walkingRight: {
+  walkingCtaWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  walkingOpenText: {
+    ...typography.captionStrong,
+    color: 'rgba(255,255,255,0.88)',
+  },
+  walkingOpenWrap: {
+    overflow: 'hidden',
+  },
+  walkingDetailsWrap: {
+    overflow: 'hidden',
+  },
+  walkingSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  walkingBadgeGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flexShrink: 0,
+  },
+  walkingBadgeCaption: {
+    ...typography.caption,
+    color: 'rgba(255,255,255,0.74)',
   },
   walkingBadgeRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: 6,
   },
   walkingEmojiBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   walkingEmojiText: {
-    fontSize: 14,
+    fontSize: 12,
   },
   walkingArrowBubble: {
     width: 34,
@@ -885,11 +1057,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  walkingArrowBubbleCollapsed: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
   },
   walkingProgressWrap: {
     marginTop: spacing.md,

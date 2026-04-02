@@ -332,6 +332,7 @@ export function InputField({
   placeholder,
   value,
   onChangeText,
+  onBlur,
   multiline = false,
   numberOfLines,
   icon,
@@ -342,11 +343,13 @@ export function InputField({
   autoCapitalize = 'sentences',
   autoCorrect = false,
   editable = true,
+  errorText,
 }: {
   label?: string;
   placeholder?: string;
   value: string;
   onChangeText: (text: string) => void;
+  onBlur?: () => void;
   multiline?: boolean;
   numberOfLines?: number;
   icon?: ReactNode;
@@ -357,17 +360,25 @@ export function InputField({
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
   editable?: boolean;
+  errorText?: string;
 }) {
   return (
     <View style={[styles.fieldGroup, style]}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
-      <View style={[styles.inputShell, multiline && styles.inputShellMultiline]}>
+      <View
+        style={[
+          styles.inputShell,
+          multiline && styles.inputShellMultiline,
+          errorText && styles.inputShellError,
+        ]}
+      >
         {icon ? <View style={styles.fieldIcon}>{icon}</View> : null}
         <TextInput
           placeholder={placeholder}
           placeholderTextColor={colors.textSoft}
           value={value}
           onChangeText={onChangeText}
+          onBlur={onBlur}
           multiline={multiline}
           numberOfLines={numberOfLines}
           keyboardType={keyboardType}
@@ -383,6 +394,7 @@ export function InputField({
           ]}
         />
       </View>
+      {errorText ? <Text style={styles.fieldErrorText}>{errorText}</Text> : null}
     </View>
   );
 }
@@ -1063,6 +1075,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.white,
   },
+  inputShellError: {
+    borderColor: colors.danger,
+    backgroundColor: '#FFF7F7',
+  },
   inputShellMultiline: {
     minHeight: 112,
   },
@@ -1075,6 +1091,10 @@ const styles = StyleSheet.create({
   textAreaInput: {
     minHeight: 112,
     textAlignVertical: 'top',
+  },
+  fieldErrorText: {
+    ...typography.caption,
+    color: colors.danger,
   },
   selectShell: {
     minHeight: 46,
