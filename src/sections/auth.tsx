@@ -23,6 +23,8 @@ import {
   Users,
 } from 'lucide-react-native';
 import { currentUser, mockPosts } from '../data';
+import { publicUserRowToProfile, type PublicUserRow } from '../lib/authProfile';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { UserProfile } from '../types';
 import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
@@ -154,23 +156,63 @@ export function LoginScreen({
   onShowSignup,
 }: {
   onBack: () => void;
-  onLoginSuccess: (options: { rememberMe: boolean }) => void;
+  onLoginSuccess: (options: { rememberMe: boolean; profile: UserProfile }) => void;
   onShowSignup: () => void;
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<AuthError>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const nextError = validateLogin(email, password);
     if (nextError) {
       setError(nextError);
       return;
     }
 
+    if (!isSupabaseConfigured) {
+      setError(
+        'Supabase is not configured. Add supabase_url and supabase_key to your .env file and restart Expo.',
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
     setError(null);
-    onLoginSuccess({ rememberMe });
+
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password: password.trim(),
+    });
+
+    if (authError || !authData.user) {
+      setIsSubmitting(false);
+      setError(mapAuthError(authError?.message ?? 'Could not sign in.'));
+      return;
+    }
+
+    const { data: row, error: profileError } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', authData.user.id)
+      .maybeSingle();
+
+    if (profileError || !row) {
+      setIsSubmitting(false);
+      setError(
+        profileError?.message ??
+          'No profile row found. Run the SQL migration for public.users in Supabase, or sign up first.',
+      );
+      return;
+    }
+
+    setIsSubmitting(false);
+    onLoginSuccess({
+      rememberMe,
+      profile: publicUserRowToProfile(row as PublicUserRow),
+    });
   };
 
   return (
@@ -224,7 +266,13 @@ export function LoginScreen({
           onValueChange={setRememberMe}
         />
 
-        <AppButton label="Log In" size="lg" fullWidth onPress={handleSubmit} />
+        <AppButton
+          label={isSubmitting ? 'Signing in…' : 'Log In'}
+          size="lg"
+          fullWidth
+          disabled={isSubmitting}
+          onPress={handleSubmit}
+        />
 
         <View style={styles.formFooter}>
           <Text style={styles.formFooterText}>New to Pawchio?</Text>
@@ -253,8 +301,9 @@ export function SignupScreen({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [agreeToCommunity, setAgreeToCommunity] = useState(true);
   const [error, setError] = useState<AuthError>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const nextError = validateSignup(
       fullName,
       username,
@@ -269,17 +318,81 @@ export function SignupScreen({
       return;
     }
 
-    const nextProfile: UserProfile = {
-      ...currentUser,
+    if (!isSupabaseConfigured) {
+      setError(
+        'Supabase is not configured. Add supabase_url and supabase_key to your .env file and restart Expo.',
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+
+    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      email: email.trim(),
+      password: password.trim(),
+    });
+
+    if (signUpError || !signUpData.user) {
+      setIsSubmitting(false);
+      setError(mapAuthError(signUpError?.message ?? 'Could not create account.'));
+      return;
+    }
+
+    if (!signUpData.session) {
+      setIsSubmitting(false);
+      setError(
+        'No active session after signup. In Supabase Auth settings, disable “Confirm email” for development, or confirm your email and try again.',
+      );
+      return;
+    }
+
+    const trimmedName = fullName.trim();
+    const trimmedBio = `🐾 ${trimmedName} just joined Pawchio | Ready for walks, photos, and new pet friends`;
+
+    const rowInsert: PublicUserRow = {
+      id: signUpData.user.id,
+      email: email.trim(),
+      full_name: trimmedName,
       username: username.trim(),
-      bio: `🐾 ${fullName.trim()} just joined Pawchio | Ready for walks, photos, and new pet friends`,
+      bio: trimmedBio,
+      avatar: currentUser.avatar,
       posts: 0,
       followers: 0,
       following: 0,
       pets: [],
+      education: null,
+      occupation: null,
     };
 
-    setError(null);
+    const { error: insertError } = await supabase.from('users').insert({
+      id: rowInsert.id,
+      email: rowInsert.email,
+      full_name: rowInsert.full_name,
+      username: rowInsert.username,
+      bio: rowInsert.bio,
+      avatar: rowInsert.avatar,
+      posts: rowInsert.posts,
+      followers: rowInsert.followers,
+      following: rowInsert.following,
+      pets: rowInsert.pets,
+      education: rowInsert.education,
+      occupation: rowInsert.occupation,
+    });
+
+    if (insertError) {
+      setIsSubmitting(false);
+      if (insertError.code === '23505') {
+        setError('That username is already taken. Pick another.');
+        return;
+      }
+      setError(insertError.message ?? 'Could not save your profile.');
+      return;
+    }
+
+    const nextProfile = publicUserRowToProfile(rowInsert);
+
+    setIsSubmitting(false);
     onSignupSuccess(nextProfile);
   };
 
@@ -371,7 +484,13 @@ export function SignupScreen({
           onValueChange={setAgreeToCommunity}
         />
 
-        <AppButton label="Create Account" size="lg" fullWidth onPress={handleSubmit} />
+        <AppButton
+          label={isSubmitting ? 'Creating account…' : 'Create Account'}
+          size="lg"
+          fullWidth
+          disabled={isSubmitting}
+          onPress={handleSubmit}
+        />
 
         <View style={styles.formFooter}>
           <Text style={styles.formFooterText}>Already have an account?</Text>
@@ -490,6 +609,17 @@ function AuthErrorCard({ message }: { message: string }) {
       <Text style={styles.errorMessage}>{message}</Text>
     </View>
   );
+}
+
+function mapAuthError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'Invalid email or password.';
+  }
+  if (lower.includes('user already registered')) {
+    return 'An account with this email already exists. Try logging in.';
+  }
+  return message;
 }
 
 function validateLogin(email: string, password: string): AuthError {

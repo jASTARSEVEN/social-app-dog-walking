@@ -324,10 +324,11 @@ export default function PawchioApp() {
         return (
           <LoginScreen
             onBack={() => setEntryStage('splash')}
-            onLoginSuccess={({ rememberMe }) => {
+            onLoginSuccess={({ rememberMe, profile }) => {
+              setUserProfile(profile);
               setPersistAuthSession(rememberMe);
               if (rememberMe) {
-                void saveStoredSession(userProfile);
+                void saveStoredSession(profile);
               } else {
                 void clearStoredSession();
               }

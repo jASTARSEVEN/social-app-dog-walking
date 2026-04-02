@@ -148,6 +148,7 @@ export function AppButton({
   variant = 'primary',
   size = 'md',
   fullWidth = false,
+  disabled = false,
   style,
   textStyle,
 }: {
@@ -157,6 +158,7 @@ export function AppButton({
   variant?: 'primary' | 'outline' | 'ghost' | 'secondary' | 'danger';
   size?: 'sm' | 'md' | 'lg' | 'icon';
   fullWidth?: boolean;
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
@@ -172,6 +174,7 @@ export function AppButton({
 
   return (
     <Pressable
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.buttonBase,
@@ -181,7 +184,8 @@ export function AppButton({
           borderColor: palette.borderColor,
         },
         fullWidth && { width: '100%' },
-        pressed && { opacity: 0.88, transform: [{ scale: 0.985 }] },
+        disabled && { opacity: 0.5 },
+        !disabled && pressed && { opacity: 0.88, transform: [{ scale: 0.985 }] },
         style,
       ]}
     >
