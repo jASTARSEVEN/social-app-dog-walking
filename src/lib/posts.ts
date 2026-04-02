@@ -59,6 +59,7 @@ type PostRowWithAuthor = {
   image_url: string;
   pet_name: string;
   likes: number;
+  bookmark: boolean | null;
   comments: string | null;
   created_at: string;
   users: PostAuthorJoin | PostAuthorJoin[];
@@ -141,6 +142,7 @@ function mapPostRowToPost(row: PostRowWithAuthor): Post {
     image: row.image_url,
     caption: row.caption,
     likes: row.likes ?? 0,
+    bookmark: row.bookmark === true,
     comments: count,
     commentList: list,
     timestamp: formatRelativePostTime(row.created_at),
@@ -170,6 +172,7 @@ export async function fetchPostsFromSupabase(): Promise<FetchPostsResult> {
       image_url,
       pet_name,
       likes,
+      bookmark,
       comments,
       created_at,
       users ( username, avatar )
@@ -222,6 +225,41 @@ export async function adjustPostLikesInSupabase(
     return {
       ok: false,
       message: error.message ?? 'Could not update likes.',
+    };
+  }
+
+  return { ok: true };
+}
+
+export type SetPostBookmarkResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+export async function setPostBookmarkInSupabase(
+  postId: string,
+  bookmarked: boolean,
+): Promise<SetPostBookmarkResult> {
+  if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
+    return { ok: true };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return { ok: false, message: 'Sign in to bookmark posts.' };
+  }
+
+  const { error } = await supabase.rpc('set_post_bookmark', {
+    p_post_id: postId,
+    p_bookmarked: bookmarked,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not update bookmark.',
     };
   }
 

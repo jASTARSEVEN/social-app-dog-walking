@@ -39,6 +39,8 @@ export interface Post {
   image: string;
   caption: string;
   likes: number;
+  /** Saved / bookmarked flag from `posts.bookmark` when using Supabase. */
+  bookmark?: boolean;
   /** Number of comments (from Supabase JSON array length). */
   comments: number;
   /** Parsed from `posts.comments` JSON text when using Supabase. */

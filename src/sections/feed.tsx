@@ -29,6 +29,7 @@ import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import {
   adjustPostLikesInSupabase,
   appendPostCommentToSupabase,
+  setPostBookmarkInSupabase,
 } from '../lib/posts';
 import { Post } from '../types';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
@@ -157,7 +158,7 @@ function PostCard({
   onAvatarPress: () => void;
 }) {
   const [liked, setLiked] = useState(false);
-  const [bookmarked, setBookmarked] = useState(false);
+  const [bookmarked, setBookmarked] = useState(() => post.bookmark === true);
   const [likeCount, setLikeCount] = useState(post.likes);
   const [commentCount, setCommentCount] = useState(post.comments);
   const [showOptions, setShowOptions] = useState(false);
@@ -206,6 +207,21 @@ function PostCard({
         setLiked(previousLiked);
         setLikeCount(previousCount);
         showAppNotice('Could not update like', result.message);
+      }
+    })();
+  };
+
+  const handleBookmark = () => {
+    const next = !bookmarked;
+    const previous = bookmarked;
+
+    setBookmarked(next);
+
+    void (async () => {
+      const result = await setPostBookmarkInSupabase(post.id, next);
+      if (!result.ok) {
+        setBookmarked(previous);
+        showAppNotice('Could not update bookmark', result.message);
       }
     })();
   };
@@ -325,7 +341,7 @@ function PostCard({
                   fill={bookmarked ? colors.primary : 'transparent'}
                 />
               }
-              onPress={() => setBookmarked((current) => !current)}
+              onPress={handleBookmark}
             />
           </View>
 
