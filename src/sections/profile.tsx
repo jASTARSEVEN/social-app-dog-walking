@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { persistUserProfileToSupabase } from '../lib/authProfile';
+import React, { useEffect, useMemo, useState } from 'react';
+import { fetchUserStatsByUsername, persistUserProfileToSupabase } from '../lib/authProfile';
 import {
   Image,
   Pressable,
@@ -321,14 +321,46 @@ export function ViewOtherProfile({
 }) {
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged'>('posts');
   const [following, setFollowing] = useState(isFollowing);
-  const [followerCount, setFollowerCount] = useState(profile.followers);
+  const [tableStats, setTableStats] = useState({
+    posts: profile.posts,
+    followers: profile.followers,
+    following: profile.following,
+  });
   const [message, setMessage] = useState('');
   const [showMessageComposer, setShowMessageComposer] = useState(false);
+
+  useEffect(() => {
+    setTableStats({
+      posts: profile.posts,
+      followers: profile.followers,
+      following: profile.following,
+    });
+  }, [profile.posts, profile.followers, profile.following, profile.username]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const result = await fetchUserStatsByUsername(profile.username);
+      if (cancelled || !result.ok) {
+        return;
+      }
+      setTableStats(result.stats);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.username]);
 
   const handleToggleFollow = () => {
     setFollowing((current) => {
       const nextValue = !current;
-      setFollowerCount((count) => count + (nextValue ? 1 : -1));
+      setTableStats((s) => ({
+        ...s,
+        followers: s.followers + (nextValue ? 1 : -1),
+      }));
       return nextValue;
     });
   };
@@ -391,9 +423,9 @@ export function ViewOtherProfile({
           <View style={styles.profileHero}>
             <Avatar uri={profile.avatar} label={profile.username} size={86} borderColor={colors.primary} />
             <View style={styles.profileStats}>
-              <Counter value={profile.posts} label="posts" />
-              <Counter value={followerCount} label="followers" />
-              <Counter value={profile.following} label="following" />
+              <Counter value={tableStats.posts} label="posts" />
+              <Counter value={tableStats.followers} label="followers" />
+              <Counter value={tableStats.following} label="following" />
             </View>
           </View>
 
