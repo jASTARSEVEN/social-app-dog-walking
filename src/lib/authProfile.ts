@@ -1,4 +1,5 @@
 import type { Education, Occupation, Pet, UserProfile } from '../types';
+import { supabase } from './supabase';
 
 export type PublicUserRow = {
   id: string;
@@ -27,4 +28,76 @@ export function publicUserRowToProfile(row: PublicUserRow): UserProfile {
     education: row.education ?? undefined,
     occupation: row.occupation ?? undefined,
   };
+}
+
+function normalizeEducation(edu: Education | undefined): Education | null {
+  if (!edu) return null;
+  const degree = edu.degree?.trim() ?? '';
+  const school = edu.school?.trim() ?? '';
+  const year = edu.year?.trim() ?? '';
+  if (!degree && !school && !year) return null;
+  return {
+    degree,
+    school,
+    ...(year ? { year } : {}),
+  };
+}
+
+function normalizeOccupation(occ: Occupation | undefined): Occupation | null {
+  if (!occ) return null;
+  const title = occ.title?.trim() ?? '';
+  const company = occ.company?.trim() ?? '';
+  if (!title && !company) return null;
+  return { title, company };
+}
+
+/** Fields editable from the profile screen; excludes posts/followers/following counts. */
+export function userProfileToUsersTablePatch(profile: UserProfile) {
+  return {
+    username: profile.username.trim(),
+    bio: profile.bio.trim(),
+    avatar: profile.avatar.trim(),
+    pets: profile.pets,
+    education: normalizeEducation(profile.education),
+    occupation: normalizeOccupation(profile.occupation),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export type PersistProfileResult =
+  | { ok: true; profile: UserProfile }
+  | { ok: false; message: string };
+
+export async function persistUserProfileToSupabase(
+  profile: UserProfile,
+): Promise<PersistProfileResult> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return { ok: false, message: 'You need to be signed in to save your profile.' };
+  }
+
+  const patch = userProfileToUsersTablePatch(profile);
+
+  if (!patch.username) {
+    return { ok: false, message: 'Username cannot be empty.' };
+  }
+
+  const { data: row, error } = await supabase
+    .from('users')
+    .update(patch)
+    .eq('id', session.user.id)
+    .select('*')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      return { ok: false, message: 'That username is already taken. Try another.' };
+    }
+    return { ok: false, message: error.message ?? 'Could not update your profile.' };
+  }
+
+  return { ok: true, profile: publicUserRowToProfile(row as PublicUserRow) };
 }

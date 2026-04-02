@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { persistUserProfileToSupabase } from '../lib/authProfile';
 import {
   Image,
   Pressable,
@@ -498,6 +499,24 @@ export function EditProfile({
 }) {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (isSupabaseConfigured) {
+      setIsSaving(true);
+      const result = await persistUserProfileToSupabase(formData);
+      setIsSaving(false);
+      if (!result.ok) {
+        showAppNotice('Could not save profile', result.message);
+        return;
+      }
+      onSave(result.profile);
+      onBack();
+      return;
+    }
+    onSave(formData);
+    onBack();
+  };
 
   const avatarOptions = useMemo(
     () =>
@@ -557,12 +576,10 @@ export function EditProfile({
         />
         <Text style={styles.topBarTitle}>Edit Profile</Text>
         <AppButton
-          label="Save"
+          label={isSaving ? 'Saving…' : 'Save'}
           size="sm"
-          onPress={() => {
-            onSave(formData);
-            onBack();
-          }}
+          disabled={isSaving}
+          onPress={() => void handleSave()}
         />
       </View>
 
