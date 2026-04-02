@@ -24,6 +24,7 @@ import {
   Trophy,
 } from 'lucide-react-native';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { badgeProgress, mockPosts } from '../data';
 import { colors, radius, spacing, typography } from '../theme';
 import { Pet, Post, UserProfile } from '../types';
@@ -294,6 +295,9 @@ export function EnhancedProfile({
             onPress={() => {
               setShowLogoutConfirm(false);
               setShowSettings(false);
+              if (isSupabaseConfigured) {
+                void supabase.auth.signOut();
+              }
               onLogout?.();
             }}
           />

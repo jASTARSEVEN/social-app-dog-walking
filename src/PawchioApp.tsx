@@ -3,6 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { currentUser, getProfileData, mockPosts } from './data';
+import { publicUserRowToProfile, type PublicUserRow } from './lib/authProfile';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
 import { colors } from './theme';
 import { AppRoot } from './ui';
@@ -73,14 +75,56 @@ export default function PawchioApp() {
 
         if (!isMounted) return;
 
-        if (restoredSession?.profile) {
+        let nextStage: EntryStage = 'splash';
+        let nextPersist = false;
+
+        if (isSupabaseConfigured) {
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+
+          if (!isMounted) return;
+
+          if (session?.user) {
+            const { data: row, error: profileError } = await supabase
+              .from('users')
+              .select('*')
+              .eq('id', session.user.id)
+              .maybeSingle();
+
+            if (!isMounted) return;
+
+            if (!profileError && row) {
+              const profile = publicUserRowToProfile(row as PublicUserRow);
+              setUserProfile(profile);
+              nextPersist = true;
+              nextStage = 'app';
+              try {
+                await AsyncStorage.setItem(
+                  AUTH_SESSION_KEY,
+                  JSON.stringify({ profile } satisfies StoredAuthSession),
+                );
+              } catch {
+                // Best-effort cache sync for the main app shell.
+              }
+            }
+          } else if (restoredSession?.profile) {
+            try {
+              await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+            } catch {
+              // Ignore storage errors when clearing a stale profile cache.
+            }
+          }
+        } else if (restoredSession?.profile) {
           setUserProfile(restoredSession.profile);
-          setPersistAuthSession(true);
-          setEntryStage('app');
-        } else {
-          setPersistAuthSession(false);
-          setEntryStage('splash');
+          nextPersist = true;
+          nextStage = 'app';
         }
+
+        if (!isMounted) return;
+
+        setPersistAuthSession(nextPersist);
+        setEntryStage(nextStage);
 
         if (hasSeenLaunchSplash === 'true') {
           setShowLaunchSplash(false);

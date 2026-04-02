@@ -182,37 +182,45 @@ export function LoginScreen({
     setIsSubmitting(true);
     setError(null);
 
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password: password.trim(),
-    });
+    try {
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    if (authError || !authData.user) {
+      if (authError || !authData.user) {
+        setError(mapAuthError(authError?.message ?? 'Could not sign in.'));
+        return;
+      }
+
+      if (!authData.session) {
+        setError(
+          'No active session after sign-in. Confirm your email if required, or disable email confirmation in Supabase Auth for development.',
+        );
+        return;
+      }
+
+      const { data: row, error: profileError } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', authData.user.id)
+        .maybeSingle();
+
+      if (profileError || !row) {
+        setError(
+          profileError?.message ??
+            'No profile row found. Run the SQL migration for public.users in Supabase, or sign up first.',
+        );
+        return;
+      }
+
+      onLoginSuccess({
+        rememberMe,
+        profile: publicUserRowToProfile(row as PublicUserRow),
+      });
+    } finally {
       setIsSubmitting(false);
-      setError(mapAuthError(authError?.message ?? 'Could not sign in.'));
-      return;
     }
-
-    const { data: row, error: profileError } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', authData.user.id)
-      .maybeSingle();
-
-    if (profileError || !row) {
-      setIsSubmitting(false);
-      setError(
-        profileError?.message ??
-          'No profile row found. Run the SQL migration for public.users in Supabase, or sign up first.',
-      );
-      return;
-    }
-
-    setIsSubmitting(false);
-    onLoginSuccess({
-      rememberMe,
-      profile: publicUserRowToProfile(row as PublicUserRow),
-    });
   };
 
   return (
@@ -616,8 +624,14 @@ function mapAuthError(message: string): string {
   if (lower.includes('invalid login credentials')) {
     return 'Invalid email or password.';
   }
+  if (lower.includes('email not confirmed')) {
+    return 'Confirm your email before signing in, or disable email confirmation in Supabase Auth for development.';
+  }
   if (lower.includes('user already registered')) {
     return 'An account with this email already exists. Try logging in.';
+  }
+  if (lower.includes('network') || lower.includes('fetch')) {
+    return 'Could not reach the server. Check your connection and try again.';
   }
   return message;
 }
