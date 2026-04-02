@@ -1,0 +1,82 @@
+import { Alert, Linking, Platform, Share } from 'react-native';
+
+function isWeb() {
+  return Platform.OS === 'web';
+}
+
+export function showAppNotice(title: string, message: string) {
+  if (isWeb() && typeof window !== 'undefined') {
+    window.alert(`${title}\n\n${message}`);
+    return;
+  }
+
+  Alert.alert(title, message);
+}
+
+export async function copyTextToClipboard(text: string, label = 'Copied') {
+  try {
+    if (
+      isWeb() &&
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard?.writeText
+    ) {
+      await navigator.clipboard.writeText(text);
+      showAppNotice(label, 'The content is now in your clipboard.');
+      return;
+    }
+
+    showAppNotice(label, text);
+  } catch {
+    showAppNotice(label, text);
+  }
+}
+
+export async function shareContent({
+  title,
+  message,
+  fallbackTitle,
+}: {
+  title: string;
+  message: string;
+  fallbackTitle?: string;
+}) {
+  try {
+    await Share.share({
+      title,
+      message,
+    });
+  } catch {
+    await copyTextToClipboard(message, fallbackTitle || `${title} copied instead`);
+  }
+}
+
+export async function openMapDirections({
+  label,
+  lat,
+  lng,
+}: {
+  label: string;
+  lat: number;
+  lng: number;
+}) {
+  const query = encodeURIComponent(`${label} ${lat},${lng}`);
+  const url = `https://www.google.com/maps/search/?api=1&query=${query}`;
+
+  try {
+    const supported = await Linking.canOpenURL(url);
+    if (!supported) {
+      showAppNotice(
+        'Directions unavailable',
+        `We could not open a maps app for ${label}.`,
+      );
+      return;
+    }
+
+    await Linking.openURL(url);
+  } catch {
+    showAppNotice(
+      'Directions unavailable',
+      `We could not open a maps app for ${label}.`,
+    );
+  }
+}

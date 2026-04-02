@@ -1,0 +1,133 @@
+import { Platform, ViewStyle } from 'react-native';
+
+export const colors = {
+  primary: '#3457D5',
+  primaryDark: '#2A47B0',
+  primarySoft: 'rgba(52, 87, 213, 0.12)',
+  primaryBorder: 'rgba(52, 87, 213, 0.2)',
+  secondary: '#F2F5FF',
+  background: '#F6F8FD',
+  backgroundAlt: '#EEF3FF',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F8FAFC',
+  border: '#E5EAF3',
+  borderStrong: '#D6DCE8',
+  text: '#0F172A',
+  textMuted: '#6B7280',
+  textSoft: '#8C96A8',
+  white: '#FFFFFF',
+  black: '#000000',
+  success: '#16A34A',
+  successSoft: '#DCFCE7',
+  warning: '#D97706',
+  warningSoft: '#FEF3C7',
+  danger: '#DC2626',
+  dangerSoft: '#FEE2E2',
+  blueSoft: '#DBEAFE',
+  greenSoft: '#DCFCE7',
+  purpleSoft: '#F3E8FF',
+  orangeSoft: '#FFEDD5',
+  gray100: '#F3F4F6',
+  gray200: '#E5E7EB',
+  gray300: '#D1D5DB',
+  gray400: '#9CA3AF',
+  gray500: '#6B7280',
+  gray600: '#4B5563',
+  gray700: '#374151',
+  gray900: '#111827',
+};
+
+export const spacing = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  xxl: 24,
+  xxxl: 32,
+};
+
+export const radius = {
+  sm: 10,
+  md: 14,
+  lg: 18,
+  xl: 24,
+  pill: 999,
+};
+
+export const layout = {
+  frameMaxWidth: 430,
+  bottomNavHeight: 82,
+  contentBottomInset: 120,
+};
+
+export const shadows = {
+  card: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 5,
+  } satisfies ViewStyle,
+  nav: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 10,
+  } satisfies ViewStyle,
+  modal: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.14,
+    shadowRadius: 24,
+    elevation: 12,
+  } satisfies ViewStyle,
+};
+
+export const typography = {
+  title: {
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: '700',
+  } as const,
+  h1: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700',
+  } as const,
+  h2: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+  } as const,
+  h3: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '600',
+  } as const,
+  body: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '400',
+  } as const,
+  bodyStrong: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
+  } as const,
+  caption: {
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '400',
+  } as const,
+  captionStrong: {
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '600',
+  } as const,
+};
+
+export const platform = {
+  isWeb: Platform.OS === 'web',
+};

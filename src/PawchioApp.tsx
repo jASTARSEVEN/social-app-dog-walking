@@ -1,0 +1,390 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { currentUser, getProfileData, mockPosts } from './data';
+import { AppTab, BottomTab, Post, UserProfile } from './types';
+import { colors } from './theme';
+import { AppRoot } from './ui';
+import {
+  LaunchSplashScreen,
+  LoginScreen,
+  SignupScreen,
+  SplashScreen,
+} from './sections/auth';
+import { BottomNav, CreatePostModal, HomeFeed } from './sections/feed';
+import {
+  EditProfile,
+  EnhancedProfile,
+  ViewOtherProfile,
+} from './sections/profile';
+import {
+  FindPage,
+  NotificationsTab,
+  PetFriendlyMap,
+  SearchTab,
+} from './sections/discovery';
+import { EnhancedWalkingTracker } from './sections/walking';
+
+type EntryStage = 'splash' | 'login' | 'signup' | 'app';
+const HAS_SEEN_LAUNCH_SPLASH_KEY = 'pawchio_has_seen_launch_splash';
+const AUTH_SESSION_KEY = 'pawchio_auth_session';
+const LAUNCH_SPLASH_DURATION_MS = 1800;
+
+interface StoredAuthSession {
+  profile: UserProfile;
+}
+
+export default function PawchioApp() {
+  const [entryStage, setEntryStage] = useState<EntryStage>('splash');
+  const [isPreparingEntry, setIsPreparingEntry] = useState(true);
+  const [showLaunchSplash, setShowLaunchSplash] = useState(false);
+  const [persistAuthSession, setPersistAuthSession] = useState(false);
+  const [feedPosts, setFeedPosts] = useState<Post[]>(mockPosts);
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showWalkingTracker, setShowWalkingTracker] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [viewingProfile, setViewingProfile] = useState<{
+    username: string;
+    avatar: string;
+  } | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile>(currentUser);
+
+  useEffect(() => {
+    let isMounted = true;
+    let splashTimeout: ReturnType<typeof setTimeout> | undefined;
+
+    const prepareEntry = async () => {
+      try {
+        const [hasSeenLaunchSplash, storedSession] = await Promise.all([
+          AsyncStorage.getItem(HAS_SEEN_LAUNCH_SPLASH_KEY),
+          AsyncStorage.getItem(AUTH_SESSION_KEY),
+        ]);
+
+        let restoredSession: StoredAuthSession | null = null;
+        if (storedSession) {
+          try {
+            restoredSession = JSON.parse(storedSession) as StoredAuthSession;
+          } catch {
+            restoredSession = null;
+          }
+        }
+
+        if (!isMounted) return;
+
+        if (restoredSession?.profile) {
+          setUserProfile(restoredSession.profile);
+          setPersistAuthSession(true);
+          setEntryStage('app');
+        } else {
+          setPersistAuthSession(false);
+          setEntryStage('splash');
+        }
+
+        if (hasSeenLaunchSplash === 'true') {
+          setShowLaunchSplash(false);
+          setIsPreparingEntry(false);
+          return;
+        }
+
+        setShowLaunchSplash(true);
+        setIsPreparingEntry(false);
+
+        splashTimeout = setTimeout(async () => {
+          try {
+            await AsyncStorage.setItem(HAS_SEEN_LAUNCH_SPLASH_KEY, 'true');
+          } catch {
+            // If persistence fails, still continue into the auth flow.
+          }
+
+          if (isMounted) {
+            setShowLaunchSplash(false);
+          }
+        }, LAUNCH_SPLASH_DURATION_MS);
+      } catch {
+        if (!isMounted) return;
+
+        setShowLaunchSplash(true);
+        setIsPreparingEntry(false);
+
+        splashTimeout = setTimeout(() => {
+          if (isMounted) {
+            setShowLaunchSplash(false);
+          }
+        }, LAUNCH_SPLASH_DURATION_MS);
+      }
+    };
+
+    prepareEntry();
+
+    return () => {
+      isMounted = false;
+      if (splashTimeout) {
+        clearTimeout(splashTimeout);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!persistAuthSession || entryStage !== 'app') {
+      return;
+    }
+
+    void AsyncStorage.setItem(
+      AUTH_SESSION_KEY,
+      JSON.stringify({ profile: userProfile } satisfies StoredAuthSession),
+    );
+  }, [entryStage, persistAuthSession, userProfile]);
+
+  const viewedUserProfile = useMemo(() => {
+    if (!viewingProfile) return null;
+    const profile = getProfileData(viewingProfile.username);
+    return {
+      ...profile,
+      avatar: viewingProfile.avatar || profile.avatar,
+    };
+  }, [viewingProfile]);
+
+  const handleTabChange = (tab: BottomTab | 'create') => {
+    if (tab === 'create') {
+      setShowCreateModal(true);
+      return;
+    }
+
+    setActiveTab(tab);
+    setShowWalkingTracker(false);
+    setShowEditProfile(false);
+    setViewingProfile(null);
+  };
+
+  const handleAvatarPress = (username: string, avatar: string) => {
+    if (username === userProfile.username) {
+      setActiveTab('profile');
+      return;
+    }
+    setViewingProfile({ username, avatar });
+  };
+
+  const handleCreatePost = ({
+    caption,
+    image,
+  }: {
+    caption: string;
+    image?: string;
+  }) => {
+    const nextPost: Post = {
+      id: `post-${Date.now()}`,
+      username: userProfile.username,
+      userAvatar: userProfile.avatar,
+      petName: userProfile.pets[0]?.name || 'Buddy',
+      image: image || userProfile.pets[0]?.image || userProfile.avatar,
+      caption,
+      likes: 0,
+      comments: 0,
+      timestamp: 'Just now',
+    };
+
+    setFeedPosts((current) => [nextPost, ...current]);
+    setUserProfile((current) => ({
+      ...current,
+      posts: current.posts + 1,
+    }));
+    setActiveTab('home');
+    setShowCreateModal(false);
+  };
+
+  const clearStoredSession = async () => {
+    try {
+      await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+    } catch {
+      // The in-memory logout still succeeds if storage is unavailable.
+    }
+  };
+
+  const saveStoredSession = async (profile: UserProfile) => {
+    try {
+      await AsyncStorage.setItem(
+        AUTH_SESSION_KEY,
+        JSON.stringify({ profile } satisfies StoredAuthSession),
+      );
+    } catch {
+      // Session persistence is best-effort in this prototype.
+    }
+  };
+
+  const handleLogout = () => {
+    void clearStoredSession();
+    setPersistAuthSession(false);
+    setEntryStage('login');
+    setFeedPosts(mockPosts);
+    setActiveTab('home');
+    setShowCreateModal(false);
+    setShowWalkingTracker(false);
+    setShowEditProfile(false);
+    setViewingProfile(null);
+    setUserProfile(currentUser);
+  };
+
+  const handleShareWalkToFeed = (summary: string) => {
+    handleCreatePost({
+      caption: summary,
+      image: userProfile.pets[0]?.image || userProfile.avatar,
+    });
+    setShowWalkingTracker(false);
+  };
+
+  const mediaOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          userProfile.avatar,
+          ...userProfile.pets.map((pet) => pet.image),
+          ...feedPosts.slice(0, 8).map((post) => post.image),
+        ]),
+      ),
+    [feedPosts, userProfile],
+  );
+
+  const renderAppContent = () => {
+    if (showWalkingTracker) {
+      return (
+        <EnhancedWalkingTracker
+          onBack={() => setShowWalkingTracker(false)}
+          onShareToFeed={handleShareWalkToFeed}
+        />
+      );
+    }
+
+    if (showEditProfile) {
+      return (
+        <EditProfile
+          profile={userProfile}
+          onBack={() => setShowEditProfile(false)}
+          onSave={setUserProfile}
+        />
+      );
+    }
+
+    if (viewingProfile && viewedUserProfile) {
+      return (
+        <ViewOtherProfile
+          profile={viewedUserProfile}
+          userPosts={feedPosts.filter((post) => post.username === viewingProfile.username)}
+          onBack={() => setViewingProfile(null)}
+          isFollowing={false}
+        />
+      );
+    }
+
+    switch (activeTab) {
+      case 'home':
+        return (
+          <HomeFeed
+            posts={feedPosts}
+            onAvatarPress={handleAvatarPress}
+            onExpandWalking={() => setShowWalkingTracker(true)}
+            onOpenSearch={() => setActiveTab('search')}
+            onOpenNotifications={() => setActiveTab('notifications')}
+          />
+        );
+      case 'find':
+        return <FindPage />;
+      case 'map':
+        return <PetFriendlyMap />;
+      case 'search':
+        return <SearchTab posts={feedPosts} onBack={() => setActiveTab('home')} />;
+      case 'notifications':
+        return <NotificationsTab onBack={() => setActiveTab('home')} />;
+      case 'profile':
+        return (
+          <EnhancedProfile
+            profile={userProfile}
+            posts={feedPosts.filter((post) => post.username === userProfile.username)}
+            isOwnProfile
+            onEditProfile={() => setShowEditProfile(true)}
+            onLogout={handleLogout}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
+  const renderEntryContent = () => {
+    switch (entryStage) {
+      case 'splash':
+        return (
+          <SplashScreen
+            onLogin={() => setEntryStage('login')}
+            onSignup={() => setEntryStage('signup')}
+          />
+        );
+      case 'login':
+        return (
+          <LoginScreen
+            onBack={() => setEntryStage('splash')}
+            onLoginSuccess={({ rememberMe }) => {
+              setPersistAuthSession(rememberMe);
+              if (rememberMe) {
+                void saveStoredSession(userProfile);
+              } else {
+                void clearStoredSession();
+              }
+              setEntryStage('app');
+            }}
+            onShowSignup={() => setEntryStage('signup')}
+          />
+        );
+      case 'signup':
+        return (
+          <SignupScreen
+            onBack={() => setEntryStage('splash')}
+            onSignupSuccess={(profile) => {
+              setUserProfile(profile);
+              setPersistAuthSession(true);
+              void saveStoredSession(profile);
+              setEntryStage('app');
+            }}
+            onShowLogin={() => setEntryStage('login')}
+          />
+        );
+      case 'app':
+      default:
+        return renderAppContent();
+    }
+  };
+
+  return (
+    <AppRoot>
+      <StatusBar style="dark" />
+      <View style={styles.app}>
+        {isPreparingEntry || showLaunchSplash ? (
+          <LaunchSplashScreen />
+        ) : (
+          renderEntryContent()
+        )}
+      </View>
+      {entryStage === 'app' ? (
+        <>
+          <BottomNav activeTab={activeTab} onTabChange={handleTabChange} />
+          <CreatePostModal
+            visible={showCreateModal}
+            onClose={() => setShowCreateModal(false)}
+            onCreatePost={handleCreatePost}
+            username={userProfile.username}
+            userAvatar={userProfile.avatar}
+            mediaOptions={mediaOptions}
+          />
+        </>
+      ) : null}
+    </AppRoot>
+  );
+}
+
+const styles = StyleSheet.create({
+  app: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+});

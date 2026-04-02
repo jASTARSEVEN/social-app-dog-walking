@@ -1,0 +1,1561 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {
+  ArrowLeft,
+  Bookmark,
+  Camera,
+  Dog,
+  Grid3x3,
+  LogOut,
+  MessageCircle,
+  Plus,
+  Settings,
+  Share2,
+  Target,
+  TrendingUp,
+  Trophy,
+} from 'lucide-react-native';
+import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
+import { badgeProgress, mockPosts } from '../data';
+import { colors, radius, spacing, typography } from '../theme';
+import { Pet, Post, UserProfile } from '../types';
+import {
+  AppButton,
+  AppModal,
+  Avatar,
+  Badge,
+  Card,
+  ProgressBar,
+  ScreenScrollView,
+  SegmentedTabs,
+  ToggleRow,
+} from '../ui';
+
+export function EnhancedProfile({
+  profile,
+  posts,
+  isOwnProfile = true,
+  onEditProfile,
+  onLogout,
+}: {
+  profile: UserProfile;
+  posts: Post[];
+  isOwnProfile?: boolean;
+  onEditProfile?: () => void;
+  onLogout?: () => void;
+}) {
+  const [activeTab, setActiveTab] = useState<'posts' | 'saved'>('posts');
+  const [showSettings, setShowSettings] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [publicProfile, setPublicProfile] = useState(true);
+  const [walkReminders, setWalkReminders] = useState(true);
+  const [nearbyAlerts, setNearbyAlerts] = useState(true);
+
+  const handleShareProfile = async () => {
+    await shareContent({
+      title: `${profile.username} on Pawchio`,
+      message: `Check out ${profile.username}'s Pawchio profile and pet moments.`,
+      fallbackTitle: 'Profile copied instead',
+    });
+  };
+
+  return (
+    <>
+      <ScreenScrollView backgroundColor={colors.surface}>
+        <View style={styles.topBar}>
+          <Text style={styles.topBarTitle}>{profile.username}</Text>
+          <View style={styles.topBarActions}>
+            {isOwnProfile ? (
+              <>
+                <AppButton
+                  variant="ghost"
+                  size="icon"
+                  icon={<LogOut size={20} color={colors.text} />}
+                  onPress={() => setShowLogoutConfirm(true)}
+                />
+                <AppButton
+                  variant="ghost"
+                  size="icon"
+                  icon={<Settings size={20} color={colors.text} />}
+                  onPress={() => setShowSettings(true)}
+                />
+              </>
+            ) : (
+              <>
+                <AppButton
+                  variant="ghost"
+                  size="icon"
+                  icon={<Share2 size={20} color={colors.text} />}
+                  onPress={handleShareProfile}
+                />
+                <AppButton
+                  variant="ghost"
+                  size="icon"
+                  icon={<MessageCircle size={20} color={colors.text} />}
+                  onPress={() =>
+                    showAppNotice(
+                      'Direct messages',
+                      `You can message ${profile.username} from their public profile view.`,
+                    )
+                  }
+                />
+              </>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.profileBody}>
+          <View style={styles.profileHero}>
+            <Avatar uri={profile.avatar} label={profile.username} size={86} borderColor={colors.primary} />
+            <View style={styles.profileStats}>
+              <Counter value={profile.posts} label="posts" />
+              <Counter value={profile.followers} label="followers" />
+              <Counter value={profile.following} label="following" />
+            </View>
+          </View>
+
+          <View style={styles.profileMeta}>
+            <Text style={styles.profileName}>{profile.username}</Text>
+            <Text style={styles.profileBio}>{profile.bio}</Text>
+          </View>
+
+          <EducationCareerStrip
+            education={profile.education}
+            occupation={profile.occupation}
+          />
+
+          <View style={styles.profileActions}>
+            {isOwnProfile ? (
+              <>
+                <AppButton
+                  label="Edit Profile"
+                  variant="outline"
+                  fullWidth
+                  style={{ flex: 1 }}
+                  onPress={onEditProfile}
+                />
+                <AppButton
+                  label="Share Profile"
+                  variant="outline"
+                  fullWidth
+                  style={{ flex: 1 }}
+                  onPress={handleShareProfile}
+                />
+              </>
+            ) : (
+              <>
+                <AppButton
+                  label="Follow"
+                  fullWidth
+                  style={{ flex: 1 }}
+                  onPress={() =>
+                    showAppNotice(
+                      'Follow this profile',
+                      `You can follow ${profile.username} from their public profile view.`,
+                    )
+                  }
+                />
+                <AppButton
+                  label="Message"
+                  variant="outline"
+                  fullWidth
+                  style={{ flex: 1 }}
+                  onPress={() =>
+                    showAppNotice(
+                      'Open messages',
+                      `Start a conversation with ${profile.username} from their public profile page.`,
+                    )
+                  }
+                />
+              </>
+            )}
+          </View>
+
+          <WalkingStatsProfile lifetimeDistance={128.4} petName="Max & Luna" />
+
+          <View style={styles.petsSection}>
+            <View style={styles.petsTitleRow}>
+              <Dog size={20} color={colors.primary} />
+              <Text style={styles.sectionTitle}>My Pets</Text>
+            </View>
+            <View style={styles.petGrid}>
+              {profile.pets.map((pet) => (
+                <PetCard key={pet.id} pet={pet} />
+              ))}
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.profileTabArea}>
+          <SegmentedTabs
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                value: 'posts',
+                label: 'Posts',
+                icon: <Grid3x3 size={16} color={activeTab === 'posts' ? colors.primary : colors.textMuted} />,
+              },
+              {
+                value: 'saved',
+                label: 'Saved',
+                icon: <Bookmark size={16} color={activeTab === 'saved' ? colors.primary : colors.textMuted} />,
+              },
+            ]}
+          />
+
+          {activeTab === 'posts' ? (
+            <ProfileGrid
+              posts={posts}
+              emptyMessage="Share your first Pawchio post to fill this grid."
+            />
+          ) : (
+            <View style={styles.emptyState}>
+              <Bookmark size={42} color={colors.gray300} />
+              <Text style={styles.emptyStateText}>No saved posts yet</Text>
+            </View>
+          )}
+        </View>
+      </ScreenScrollView>
+
+      <AppModal
+        visible={showSettings}
+        onClose={() => setShowSettings(false)}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Profile Settings</Text>
+        <Text style={styles.dialogSubtitle}>
+          Adjust the essentials for how Pawchio surfaces your profile and reminders.
+        </Text>
+        <View style={styles.dialogStack}>
+          <ToggleRow
+            title="Public profile"
+            description={publicProfile ? 'Anyone on Pawchio can discover you.' : 'Only approved connections can discover you.'}
+            value={publicProfile}
+            onValueChange={setPublicProfile}
+          />
+          <ToggleRow
+            title="Walk reminders"
+            description={walkReminders ? 'You will keep getting daily walk nudges.' : 'Daily walk nudges are paused.'}
+            value={walkReminders}
+            onValueChange={setWalkReminders}
+          />
+          <ToggleRow
+            title="Nearby place alerts"
+            description={nearbyAlerts ? 'Nearby pet-friendly place alerts are on.' : 'Nearby place alerts are off.'}
+            value={nearbyAlerts}
+            onValueChange={setNearbyAlerts}
+          />
+          <AppButton
+            label="Copy Profile Link"
+            variant="outline"
+            fullWidth
+            onPress={async () => {
+              await copyTextToClipboard(
+                `https://pawchio.app/${profile.username}`,
+                'Profile link copied',
+              );
+              setShowSettings(false);
+            }}
+          />
+        </View>
+      </AppModal>
+
+      <AppModal
+        visible={showLogoutConfirm}
+        onClose={() => setShowLogoutConfirm(false)}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Log out of Pawchio?</Text>
+        <Text style={styles.dialogSubtitle}>
+          You will leave your profile session and return to the login flow.
+        </Text>
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Stay Logged In"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => setShowLogoutConfirm(false)}
+          />
+          <AppButton
+            label="Log Out"
+            variant="danger"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => {
+              setShowLogoutConfirm(false);
+              setShowSettings(false);
+              onLogout?.();
+            }}
+          />
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+export function ViewOtherProfile({
+  profile,
+  userPosts,
+  onBack,
+  isFollowing = false,
+}: {
+  profile: UserProfile;
+  userPosts: Post[];
+  onBack?: () => void;
+  isFollowing?: boolean;
+}) {
+  const [activeTab, setActiveTab] = useState<'posts' | 'tagged'>('posts');
+  const [following, setFollowing] = useState(isFollowing);
+  const [followerCount, setFollowerCount] = useState(profile.followers);
+  const [message, setMessage] = useState('');
+  const [showMessageComposer, setShowMessageComposer] = useState(false);
+
+  const handleToggleFollow = () => {
+    setFollowing((current) => {
+      const nextValue = !current;
+      setFollowerCount((count) => count + (nextValue ? 1 : -1));
+      return nextValue;
+    });
+  };
+
+  const handleShareProfile = async () => {
+    await shareContent({
+      title: `${profile.username} on Pawchio`,
+      message: `Take a look at ${profile.username}'s Pawchio profile, dogs, and recent moments.`,
+      fallbackTitle: 'Profile copied instead',
+    });
+  };
+
+  const handleSendMessage = () => {
+    const nextMessage = message.trim();
+    if (!nextMessage) {
+      showAppNotice('Write a message', `Say hello to ${profile.username} first.`);
+      return;
+    }
+
+    showAppNotice(
+      'Message sent',
+      `Your note to ${profile.username} is ready to go.`,
+    );
+    setMessage('');
+    setShowMessageComposer(false);
+  };
+
+  return (
+    <>
+      <ScreenScrollView backgroundColor={colors.surface}>
+        <View style={styles.topBar}>
+          <View style={styles.viewProfileTitleWrap}>
+            {onBack ? (
+              <AppButton
+                variant="ghost"
+                size="icon"
+                icon={<ArrowLeft size={20} color={colors.text} />}
+                onPress={onBack}
+              />
+            ) : null}
+            <Text style={styles.topBarTitle}>{profile.username}</Text>
+          </View>
+          <View style={styles.topBarActions}>
+            <AppButton
+              variant="ghost"
+              size="icon"
+              icon={<Share2 size={20} color={colors.text} />}
+              onPress={handleShareProfile}
+            />
+            <AppButton
+              variant="ghost"
+              size="icon"
+              icon={<MessageCircle size={20} color={colors.text} />}
+              onPress={() => setShowMessageComposer(true)}
+            />
+          </View>
+        </View>
+
+        <View style={styles.profileBody}>
+          <View style={styles.profileHero}>
+            <Avatar uri={profile.avatar} label={profile.username} size={86} borderColor={colors.primary} />
+            <View style={styles.profileStats}>
+              <Counter value={profile.posts} label="posts" />
+              <Counter value={followerCount} label="followers" />
+              <Counter value={profile.following} label="following" />
+            </View>
+          </View>
+
+          <View style={styles.profileMeta}>
+            <Text style={styles.profileName}>{profile.username}</Text>
+            <Text style={styles.profileBio}>{profile.bio}</Text>
+          </View>
+
+          <EducationCareerStrip
+            education={profile.education}
+            occupation={profile.occupation}
+          />
+
+          <View style={styles.profileActions}>
+            <AppButton
+              label={following ? 'Following' : 'Follow'}
+              variant={following ? 'secondary' : 'primary'}
+              fullWidth
+              style={{ flex: 1 }}
+              onPress={handleToggleFollow}
+            />
+            <AppButton
+              label="Message"
+              variant="outline"
+              fullWidth
+              style={{ flex: 1 }}
+              onPress={() => setShowMessageComposer(true)}
+            />
+          </View>
+
+          <WalkingStatsProfile lifetimeDistance={95.6} petName="Buddy" />
+
+          <View style={styles.petsSection}>
+            <View style={styles.petsTitleRow}>
+              <Dog size={20} color={colors.primary} />
+              <Text style={styles.sectionTitle}>Their Pets</Text>
+            </View>
+            <View style={styles.petGrid}>
+              {profile.pets.map((pet) => (
+                <PetCard key={pet.id} pet={pet} />
+              ))}
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.profileTabArea}>
+          <SegmentedTabs
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'posts', label: 'Posts' },
+              { value: 'tagged', label: 'Tagged' },
+            ]}
+          />
+          {activeTab === 'posts' ? (
+            <ProfileGrid posts={userPosts} emptyMessage="No public posts yet." />
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateText}>No tagged posts yet</Text>
+            </View>
+          )}
+        </View>
+      </ScreenScrollView>
+
+      <AppModal
+        visible={showMessageComposer}
+        onClose={() => setShowMessageComposer(false)}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Message {profile.username}</Text>
+        <Text style={styles.dialogSubtitle}>
+          Start the conversation about dog walks, playdates, or local spots.
+        </Text>
+        <ProfileTextArea label="Message" value={message} onChange={setMessage} />
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Close"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => setShowMessageComposer(false)}
+          />
+          <AppButton
+            label="Send"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={handleSendMessage}
+          />
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+export function EditProfile({
+  profile,
+  onBack,
+  onSave,
+}: {
+  profile: UserProfile;
+  onBack: () => void;
+  onSave: (profile: UserProfile) => void;
+}) {
+  const [formData, setFormData] = useState<UserProfile>(profile);
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+
+  const avatarOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          formData.avatar,
+          ...formData.pets.map((pet) => pet.image),
+          ...mockPosts.slice(0, 6).map((post) => post.userAvatar),
+          ...mockPosts.slice(0, 6).map((post) => post.image),
+        ]),
+      ),
+    [formData.avatar, formData.pets],
+  );
+
+  const updatePet = (index: number, patch: Partial<Pet>) => {
+    setFormData((current) => {
+      const nextPets = [...current.pets];
+      nextPets[index] = { ...nextPets[index], ...patch };
+      return { ...current, pets: nextPets };
+    });
+  };
+
+  const addPet = () => {
+    setFormData((current) => ({
+      ...current,
+      pets: [
+        ...current.pets,
+        {
+          id: `${Date.now()}`,
+          name: 'New Pet',
+          breed: 'Breed',
+          age: '1 year',
+          image:
+            'https://images.unsplash.com/photo-1548199973-03cce0bbc87b?w=300&h=300&fit=crop',
+          bio: 'Tell everyone about your new friend.',
+        },
+      ],
+    }));
+  };
+
+  const removePet = (petId: string) => {
+    setFormData((current) => ({
+      ...current,
+      pets: current.pets.filter((pet) => pet.id !== petId),
+    }));
+  };
+
+  return (
+    <>
+      <ScreenScrollView backgroundColor={colors.surface}>
+      <View style={styles.editTopBar}>
+        <AppButton
+          variant="ghost"
+          size="icon"
+          icon={<ArrowLeft size={22} color={colors.text} />}
+          onPress={onBack}
+        />
+        <Text style={styles.topBarTitle}>Edit Profile</Text>
+        <AppButton
+          label="Save"
+          size="sm"
+          onPress={() => {
+            onSave(formData);
+            onBack();
+          }}
+        />
+      </View>
+
+      <View style={styles.editBody}>
+        <View style={styles.photoEditor}>
+          <Pressable onPress={() => setShowAvatarPicker(true)} style={styles.photoEditorWrap}>
+            <Avatar uri={formData.avatar} label={formData.username} size={96} borderColor={colors.primary} />
+            <View style={styles.cameraButton}>
+              <Camera size={16} color={colors.white} />
+            </View>
+          </Pressable>
+          <Pressable onPress={() => setShowAvatarPicker(true)}>
+            <Text style={styles.changePhotoText}>Change Profile Photo</Text>
+          </Pressable>
+        </View>
+
+        <Card style={styles.formCard}>
+          <ProfileInput label="Username" value={formData.username} onChange={(value) => setFormData({ ...formData, username: value })} />
+          <ProfileTextArea label="Bio" value={formData.bio} onChange={(value) => setFormData({ ...formData, bio: value })} />
+        </Card>
+
+        <View style={styles.formSection}>
+          <Text style={styles.formSectionTitle}>Education</Text>
+          <Card style={styles.formCard}>
+            <ProfileInput
+              label="Degree"
+              value={formData.education?.degree || ''}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  education: { ...(formData.education || { degree: '', school: '', year: '' }), degree: value },
+                })
+              }
+            />
+            <ProfileInput
+              label="School"
+              value={formData.education?.school || ''}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  education: { ...(formData.education || { degree: '', school: '', year: '' }), school: value },
+                })
+              }
+            />
+            <ProfileInput
+              label="Graduation Year"
+              value={formData.education?.year || ''}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  education: { ...(formData.education || { degree: '', school: '', year: '' }), year: value },
+                })
+              }
+            />
+          </Card>
+        </View>
+
+        <View style={styles.formSection}>
+          <Text style={styles.formSectionTitle}>Professional Experience</Text>
+          <Card style={styles.formCard}>
+            <ProfileInput
+              label="Job Title"
+              value={formData.occupation?.title || ''}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  occupation: { ...(formData.occupation || { title: '', company: '' }), title: value },
+                })
+              }
+            />
+            <ProfileInput
+              label="Company"
+              value={formData.occupation?.company || ''}
+              onChange={(value) =>
+                setFormData({
+                  ...formData,
+                  occupation: { ...(formData.occupation || { title: '', company: '' }), company: value },
+                })
+              }
+            />
+          </Card>
+        </View>
+
+        <View style={styles.formSection}>
+          <View style={styles.formSectionHeader}>
+            <Text style={styles.formSectionTitle}>My Pets</Text>
+            <AppButton
+              label="Add Pet"
+              size="sm"
+              variant="outline"
+              icon={<Plus size={16} color={colors.primary} />}
+              onPress={addPet}
+            />
+          </View>
+
+          <View style={{ gap: spacing.md }}>
+            {formData.pets.map((pet, index) => (
+              <Card key={pet.id} style={styles.petEditorCard}>
+                <View style={styles.petEditorRow}>
+                  <View style={styles.petEditorImageWrap}>
+                    <Image source={{ uri: pet.image }} style={styles.petEditorImage} resizeMode="cover" />
+                    <Pressable onPress={() => removePet(pet.id)} style={styles.petDeleteButton}>
+                      <Text style={styles.petDeleteText}>×</Text>
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.petEditorFields}>
+                    <ProfileInput
+                      compact
+                      label="Pet Name"
+                      value={pet.name}
+                      onChange={(value) => updatePet(index, { name: value })}
+                    />
+                    <ProfileInput
+                      compact
+                      label="Breed"
+                      value={pet.breed}
+                      onChange={(value) => updatePet(index, { breed: value })}
+                    />
+                    <ProfileInput
+                      compact
+                      label="Age"
+                      value={pet.age}
+                      onChange={(value) => updatePet(index, { age: value })}
+                    />
+                  </View>
+                </View>
+                <ProfileTextArea
+                  label="About your pet"
+                  compact
+                  value={pet.bio}
+                  onChange={(value) => updatePet(index, { bio: value })}
+                />
+              </Card>
+            ))}
+          </View>
+        </View>
+      </View>
+      </ScreenScrollView>
+
+      <AppModal
+        visible={showAvatarPicker}
+        onClose={() => setShowAvatarPicker(false)}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Choose a profile photo</Text>
+        <Text style={styles.dialogSubtitle}>
+          Pick one of your current Pawchio images to refresh your profile instantly.
+        </Text>
+        <View style={styles.galleryGrid}>
+          {avatarOptions.map((image) => (
+            <Pressable
+              key={image}
+              onPress={() => {
+                setFormData((current) => ({ ...current, avatar: image }));
+                setShowAvatarPicker(false);
+              }}
+              style={styles.galleryTile}
+            >
+              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+            </Pressable>
+          ))}
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+export function EducationCareerStrip({
+  education,
+  occupation,
+}: Pick<UserProfile, 'education' | 'occupation'>) {
+  if (!education && !occupation) return null;
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.eduScroll}
+    >
+      {education ? (
+        <Card style={styles.eduCard}>
+          <View style={styles.eduIconWrap}>
+            <Trophy size={14} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={styles.eduMetaRow}>
+              <Text style={styles.eduTitle}>{education.degree}</Text>
+              {education.year ? (
+                <Text style={styles.eduYear}>'{education.year.slice(-2)}</Text>
+              ) : null}
+            </View>
+            <Text style={styles.eduSubtitle}>{education.school}</Text>
+          </View>
+        </Card>
+      ) : null}
+
+      {occupation ? (
+        <Card style={styles.eduCard}>
+          <View style={styles.eduIconWrap}>
+            <TrendingUp size={14} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.eduTitle}>{occupation.title}</Text>
+            <Text style={styles.eduSubtitle}>{occupation.company}</Text>
+          </View>
+        </Card>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+export function WalkingStatsProfile({
+  lifetimeDistance,
+  petName = 'your pet',
+}: {
+  lifetimeDistance: number;
+  petName?: string;
+}) {
+  const nextBadge = badgeProgress.find((badge) => !badge.unlocked);
+  const unlockedCount = badgeProgress.filter((badge) => badge.unlocked).length;
+
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Card style={styles.walkingHeroCard}>
+        <View style={styles.walkingHeroAccentTop} />
+        <View style={styles.walkingHeroAccentBottom} />
+
+        <View style={styles.walkingHeroHeader}>
+          <View style={styles.walkingHeroIcon}>
+            <Dog size={16} color={colors.white} />
+          </View>
+          <Text style={styles.walkingHeroTitle}>Walking Statistics</Text>
+        </View>
+
+        <View style={styles.walkingHeroMetric}>
+          <View style={styles.walkingHeroMetricRow}>
+            <Text style={styles.walkingHeroValue}>{lifetimeDistance}</Text>
+            <Text style={styles.walkingHeroUnit}>km</Text>
+          </View>
+          <Text style={styles.walkingHeroSubtitle}>walked with {petName}</Text>
+        </View>
+
+        <View style={styles.walkingHeroStats}>
+          <MiniCounter value="45" label="Total Walks" />
+          <MiniCounter value="18.4" label="This Week" />
+          <MiniCounter value="22%" label="Growth" icon={<TrendingUp size={12} color={colors.white} />} />
+        </View>
+      </Card>
+
+      <Card style={styles.achievementCard}>
+        <View style={styles.achievementHeader}>
+          <View style={styles.achievementTitleRow}>
+            <Trophy size={18} color={colors.primary} />
+            <Text style={styles.sectionTitle}>Walking Achievements</Text>
+          </View>
+          <Badge label={`${unlockedCount}/${badgeProgress.length}`} variant="primary" />
+        </View>
+
+        <View style={styles.badgeGrid}>
+          {badgeProgress.map((badge) => (
+            <View
+              key={badge.id}
+              style={[
+                styles.badgeTile,
+                badge.unlocked ? styles.badgeTileActive : styles.badgeTileLocked,
+              ]}
+            >
+              <Text style={[styles.badgeEmoji, !badge.unlocked && { opacity: 0.45 }]}>
+                {badge.icon}
+              </Text>
+              <Text style={[styles.badgeName, !badge.unlocked && { color: colors.textSoft }]}>
+                {badge.name}
+              </Text>
+              {badge.unlocked ? (
+                <Badge label="Unlocked" variant="primary" style={{ marginTop: 6 }} />
+              ) : null}
+            </View>
+          ))}
+        </View>
+
+        {nextBadge ? (
+          <View style={styles.nextGoalCard}>
+            <Text style={styles.nextGoalEmoji}>{nextBadge.icon}</Text>
+            <View style={{ flex: 1 }}>
+              <View style={styles.nextGoalHeader}>
+                <Text style={styles.nextGoalTitle}>Next: {nextBadge.name}</Text>
+                <Target size={16} color={colors.warning} />
+              </View>
+              <View style={styles.nextGoalProgressMeta}>
+                <Text style={styles.nextGoalProgressText}>Progress</Text>
+                <Text style={styles.nextGoalProgressValue}>
+                  {lifetimeDistance}/{nextBadge.distance} km
+                </Text>
+              </View>
+              <ProgressBar
+                progress={(lifetimeDistance / nextBadge.distance) * 100}
+                color={colors.warning}
+                backgroundColor="#FDE68A"
+              />
+            </View>
+          </View>
+        ) : null}
+      </Card>
+    </View>
+  );
+}
+
+export function ProfileGrid({
+  posts,
+  emptyMessage = 'No posts yet',
+}: {
+  posts: Post[];
+  emptyMessage?: string;
+}) {
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+
+  if (!posts.length) {
+    return (
+      <View style={styles.emptyState}>
+        <Grid3x3 size={42} color={colors.gray300} />
+        <Text style={styles.emptyStateText}>{emptyMessage}</Text>
+      </View>
+    );
+  }
+
+  return (
+    <>
+      <View style={styles.profileGrid}>
+        {posts.map((post) => (
+          <Pressable
+            key={post.id}
+            style={styles.profileGridItem}
+            onPress={() => setSelectedPost(post)}
+          >
+            <Image source={{ uri: post.image }} style={styles.profileGridImage} resizeMode="cover" />
+          </Pressable>
+        ))}
+      </View>
+
+      <AppModal
+        visible={!!selectedPost}
+        onClose={() => setSelectedPost(null)}
+        presentation="center"
+      >
+        {selectedPost ? (
+          <View style={{ gap: spacing.md }}>
+            <Image
+              source={{ uri: selectedPost.image }}
+              style={styles.selectedPostImage}
+              resizeMode="cover"
+            />
+            <Text style={styles.dialogTitle}>{selectedPost.petName}</Text>
+            <Text style={styles.dialogSubtitle}>
+              {selectedPost.username}: {selectedPost.caption}
+            </Text>
+            <View style={styles.dialogButtonRow}>
+              <AppButton
+                label="Copy Caption"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() => copyTextToClipboard(selectedPost.caption, 'Caption copied')}
+              />
+              <AppButton
+                label="Share"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() =>
+                  shareContent({
+                    title: `${selectedPost.petName} on Pawchio`,
+                    message: `${selectedPost.username}: ${selectedPost.caption}`,
+                    fallbackTitle: 'Post copied instead',
+                  })
+                }
+              />
+            </View>
+          </View>
+        ) : null}
+      </AppModal>
+    </>
+  );
+}
+
+function PetCard({ pet }: { pet: Pet }) {
+  return (
+    <Card style={styles.petCard}>
+      <Image source={{ uri: pet.image }} style={styles.petImage} resizeMode="cover" />
+      <View style={styles.petBody}>
+        <View style={styles.petHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.petName}>{pet.name}</Text>
+            <Text style={styles.petBreed}>{pet.breed}</Text>
+          </View>
+          <Badge label={pet.age} variant="primary" />
+        </View>
+        <Text style={styles.petBio} numberOfLines={2}>
+          {pet.bio}
+        </Text>
+      </View>
+    </Card>
+  );
+}
+
+function Counter({ value, label }: { value: string | number; label: string }) {
+  return (
+    <View style={styles.counter}>
+      <Text style={styles.counterValue}>{value}</Text>
+      <Text style={styles.counterLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function MiniCounter({
+  value,
+  label,
+  icon,
+}: {
+  value: string;
+  label: string;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <View style={styles.miniCounter}>
+      <View style={styles.miniCounterRow}>
+        {icon}
+        <Text style={styles.miniCounterValue}>{value}</Text>
+      </View>
+      <Text style={styles.miniCounterLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function ProfileInput({
+  label,
+  value,
+  onChange,
+  compact = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  compact?: boolean;
+}) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={[styles.profileFieldLabel, compact && { fontSize: 11 }]}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={label}
+        placeholderTextColor={colors.textSoft}
+        style={[styles.profileTextInput, compact && { minHeight: 38 }]}
+      />
+    </View>
+  );
+}
+
+function ProfileTextArea({
+  label,
+  value,
+  onChange,
+  compact = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  compact?: boolean;
+}) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={[styles.profileFieldLabel, compact && { fontSize: 11 }]}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={label}
+        placeholderTextColor={colors.textSoft}
+        multiline
+        textAlignVertical="top"
+        style={[styles.profileTextArea, compact && { minHeight: 70 }]}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  topBarTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  viewProfileTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  profileBody: {
+    padding: spacing.lg,
+    gap: spacing.lg,
+  },
+  profileHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxl,
+  },
+  profileStats: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  counter: {
+    alignItems: 'center',
+  },
+  counterValue: {
+    fontSize: 22,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  counterLabel: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  profileMeta: {
+    gap: 4,
+  },
+  profileName: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  profileBio: {
+    ...typography.body,
+    color: colors.gray700,
+  },
+  profileActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  petsSection: {
+    gap: spacing.md,
+  },
+  petsTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  sectionTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  petGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  petCard: {
+    width: '47.8%',
+    overflow: 'hidden',
+  },
+  petImage: {
+    width: '100%',
+    aspectRatio: 1,
+    backgroundColor: colors.gray100,
+  },
+  petBody: {
+    padding: spacing.md,
+    gap: 6,
+  },
+  petHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  petName: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  petBreed: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  petBio: {
+    ...typography.caption,
+    color: colors.gray600,
+  },
+  profileTabArea: {
+    paddingHorizontal: spacing.lg,
+    gap: spacing.md,
+  },
+  emptyState: {
+    paddingVertical: spacing.xxxl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  emptyStateText: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
+  dialogTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  dialogSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+    marginTop: 4,
+    marginBottom: spacing.md,
+  },
+  dialogStack: {
+    gap: spacing.sm,
+  },
+  dialogButtonRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  galleryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  galleryTile: {
+    width: '47%',
+    aspectRatio: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.gray100,
+  },
+  galleryImage: {
+    width: '100%',
+    height: '100%',
+  },
+  selectedPostImage: {
+    width: '100%',
+    height: 240,
+    borderRadius: radius.lg,
+    backgroundColor: colors.gray100,
+  },
+  eduScroll: {
+    gap: spacing.md,
+  },
+  eduCard: {
+    minWidth: 278,
+    maxWidth: 278,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.secondary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  eduIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eduMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  eduTitle: {
+    ...typography.captionStrong,
+    color: colors.text,
+    flex: 1,
+  },
+  eduYear: {
+    ...typography.caption,
+    color: colors.textSoft,
+  },
+  eduSubtitle: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  walkingHeroCard: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+    overflow: 'hidden',
+    padding: spacing.lg,
+  },
+  walkingHeroAccentTop: {
+    position: 'absolute',
+    top: -24,
+    right: -24,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  walkingHeroAccentBottom: {
+    position: 'absolute',
+    left: -18,
+    bottom: -18,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  walkingHeroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  walkingHeroIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  walkingHeroTitle: {
+    ...typography.bodyStrong,
+    color: colors.white,
+  },
+  walkingHeroMetric: {
+    marginBottom: spacing.lg,
+  },
+  walkingHeroMetricRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  walkingHeroValue: {
+    fontSize: 42,
+    lineHeight: 46,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  walkingHeroUnit: {
+    fontSize: 18,
+    lineHeight: 24,
+    color: 'rgba(255,255,255,0.84)',
+    marginBottom: 6,
+  },
+  walkingHeroSubtitle: {
+    ...typography.body,
+    color: 'rgba(255,255,255,0.9)',
+  },
+  walkingHeroStats: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.2)',
+    paddingTop: spacing.md,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  miniCounter: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  miniCounterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  miniCounterValue: {
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  miniCounterLabel: {
+    fontSize: 10,
+    lineHeight: 14,
+    color: 'rgba(255,255,255,0.7)',
+    marginTop: 2,
+  },
+  achievementCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  achievementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  achievementTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  badgeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  badgeTile: {
+    width: '30.8%',
+    minHeight: 112,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.md,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeTileActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  badgeTileLocked: {
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  badgeEmoji: {
+    fontSize: 28,
+    marginBottom: 6,
+  },
+  badgeName: {
+    ...typography.captionStrong,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  nextGoalCard: {
+    backgroundColor: colors.warningSoft,
+    borderColor: '#FCD34D',
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  nextGoalEmoji: {
+    fontSize: 26,
+  },
+  nextGoalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  nextGoalTitle: {
+    ...typography.captionStrong,
+    color: colors.text,
+    flex: 1,
+  },
+  nextGoalProgressMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  nextGoalProgressText: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  nextGoalProgressValue: {
+    ...typography.captionStrong,
+    color: colors.text,
+  },
+  profileGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: spacing.lg,
+  },
+  profileGridItem: {
+    width: '33.3333%',
+    aspectRatio: 1,
+    padding: 1,
+  },
+  profileGridImage: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: colors.gray100,
+  },
+  editTopBar: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  editBody: {
+    padding: spacing.lg,
+    gap: spacing.lg,
+  },
+  photoEditor: {
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  photoEditorWrap: {
+    position: 'relative',
+  },
+  cameraButton: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  changePhotoText: {
+    ...typography.bodyStrong,
+    color: colors.primary,
+  },
+  formSection: {
+    gap: spacing.md,
+  },
+  formSectionTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  formSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  formCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  profileFieldLabel: {
+    ...typography.captionStrong,
+    color: colors.gray700,
+  },
+  profileTextInput: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.gray300,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    ...typography.body,
+    color: colors.text,
+  },
+  profileTextArea: {
+    minHeight: 92,
+    borderWidth: 1,
+    borderColor: colors.gray300,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    ...typography.body,
+    color: colors.text,
+  },
+  petEditorCard: {
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  petEditorRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  petEditorImageWrap: {
+    position: 'relative',
+  },
+  petEditorImage: {
+    width: 68,
+    height: 68,
+    borderRadius: radius.md,
+    backgroundColor: colors.gray100,
+  },
+  petDeleteButton: {
+    position: 'absolute',
+    right: -6,
+    top: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  petDeleteText: {
+    color: colors.white,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  petEditorFields: {
+    flex: 1,
+    gap: spacing.sm,
+  },
+});

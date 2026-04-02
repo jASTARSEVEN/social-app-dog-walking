@@ -1,0 +1,124 @@
+export type BottomTab = 'home' | 'find' | 'map' | 'profile';
+export type AppTab = BottomTab | 'search' | 'notifications';
+
+export interface Education {
+  degree: string;
+  school: string;
+  year?: string;
+}
+
+export interface Occupation {
+  title: string;
+  company: string;
+}
+
+export interface Pet {
+  id: string;
+  name: string;
+  breed: string;
+  age: string;
+  image: string;
+  bio: string;
+}
+
+export interface Post {
+  id: string;
+  username: string;
+  userAvatar: string;
+  petName: string;
+  image: string;
+  caption: string;
+  likes: number;
+  comments: number;
+  timestamp: string;
+}
+
+export interface UserProfile {
+  username: string;
+  avatar: string;
+  bio: string;
+  posts: number;
+  followers: number;
+  following: number;
+  pets: Pet[];
+  education?: Education;
+  occupation?: Occupation;
+}
+
+export interface NotificationItem {
+  id: string;
+  type: 'like' | 'comment' | 'follow';
+  username: string;
+  userAvatar: string;
+  message: string;
+  timestamp: string;
+  postImage?: string;
+}
+
+export interface BuddyPost {
+  id: string;
+  username: string;
+  userAvatar: string;
+  petName: string;
+  petBreed: string;
+  petSize: string;
+  location: string;
+  time: string;
+  date: string;
+  message: string;
+  distance: string;
+  posted: string;
+  pace: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  title: string;
+  type: string;
+  organizer: string;
+  organizerAvatar: string;
+  date: string;
+  time: string;
+  location: string;
+  description: string;
+  maxParticipants: number;
+  currentParticipants: number;
+  petRequirement: string;
+  distance: string;
+  image?: string;
+}
+
+export type MapMarkerType =
+  | 'restaurant'
+  | 'hotel'
+  | 'park'
+  | 'water'
+  | 'warning';
+
+export interface MapMarker {
+  id: string;
+  name: string;
+  type: MapMarkerType;
+  lat: number;
+  lng: number;
+  rating: number;
+  reviews: number;
+  distance: string;
+  description: string;
+  facilities: string[];
+}
+
+export interface Achievement {
+  id: number;
+  name: string;
+  description: string;
+  icon: string;
+  unlocked: boolean;
+  progress?: number;
+  target?: number;
+}
+
+export interface ChartPoint {
+  label: string;
+  value: number;
+}

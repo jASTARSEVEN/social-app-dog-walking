@@ -1,0 +1,2291 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle,
+  Compass,
+  Dog,
+  Droplets,
+  Filter,
+  Hotel,
+  Image as ImageIcon,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Search,
+  Star,
+  Trees,
+  Users,
+  Utensils,
+} from 'lucide-react-native';
+import {
+  activities,
+  buddyPosts,
+  currentUser,
+  mapMarkers,
+  mockPosts,
+  notifications,
+} from '../data';
+import {
+  copyTextToClipboard,
+  openMapDirections,
+  shareContent,
+  showAppNotice,
+} from '../actions';
+import { colors, radius, spacing, typography } from '../theme';
+import {
+  ActivityItem,
+  BuddyPost,
+  MapMarker,
+  MapMarkerType,
+  NotificationItem,
+  Post,
+} from '../types';
+import {
+  AppButton,
+  AppModal,
+  Avatar,
+  Badge,
+  Card,
+  InfoBanner,
+  InputField,
+  ScreenScrollView,
+  SelectField,
+  SegmentedTabs,
+  ToggleRow,
+  Chip,
+} from '../ui';
+
+const galleryImages = mockPosts.slice(0, 6).map((post) => post.image);
+
+const presetLocations = [
+  {
+    label: 'Central Bark Plaza',
+    address: 'Central Bark Plaza, New York',
+    lat: 40.7829,
+    lng: -73.9654,
+  },
+  {
+    label: 'Riverside Walkway',
+    address: 'Riverside Walkway, New York',
+    lat: 40.8012,
+    lng: -73.9717,
+  },
+  {
+    label: 'Bark & Brew Patio',
+    address: 'Bark & Brew Patio, New York',
+    lat: 40.7589,
+    lng: -73.9851,
+  },
+];
+
+export function SearchTab({
+  posts,
+  onBack,
+}: {
+  posts: Post[];
+  onBack: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+
+  const filteredPosts = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return posts;
+    return posts.filter((post) =>
+      [post.username, post.petName, post.caption].some((value) =>
+        value.toLowerCase().includes(normalized),
+      ),
+    );
+  }, [posts, query]);
+
+  return (
+    <ScreenScrollView backgroundColor={colors.surface}>
+      <View style={styles.topBar}>
+        <AppButton
+          variant="ghost"
+          size="icon"
+          icon={<ArrowLeft size={20} color={colors.text} />}
+          onPress={onBack}
+        />
+        <View style={{ flex: 1 }}>
+          <InputField
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search pets, owners, breeds..."
+            icon={<Search size={18} color={colors.textSoft} />}
+          />
+        </View>
+      </View>
+
+      <View style={styles.imageGrid}>
+        {filteredPosts.map((post) => (
+          <Pressable
+            key={post.id}
+            style={styles.imageGridTile}
+            onPress={() => setSelectedPost(post)}
+          >
+            <Image source={{ uri: post.image }} style={styles.imageGridImage} resizeMode="cover" />
+          </Pressable>
+        ))}
+      </View>
+
+      <AppModal
+        visible={!!selectedPost}
+        onClose={() => setSelectedPost(null)}
+        presentation="center"
+      >
+        {selectedPost ? (
+          <View style={{ gap: spacing.md }}>
+            <Image
+              source={{ uri: selectedPost.image }}
+              style={styles.selectedPreviewImage}
+              resizeMode="cover"
+            />
+            <Text style={styles.modalDialogTitle}>{selectedPost.petName}</Text>
+            <Text style={styles.modalDialogSubtitle}>
+              {selectedPost.username}: {selectedPost.caption}
+            </Text>
+            <View style={styles.formActionRow}>
+              <AppButton
+                label="Copy Caption"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() =>
+                  copyTextToClipboard(selectedPost.caption, 'Caption copied')
+                }
+              />
+              <AppButton
+                label="Share"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() =>
+                  shareContent({
+                    title: `${selectedPost.petName} on Pawchio`,
+                    message: `${selectedPost.username}: ${selectedPost.caption}`,
+                    fallbackTitle: 'Post copied instead',
+                  })
+                }
+              />
+            </View>
+          </View>
+        ) : null}
+      </AppModal>
+    </ScreenScrollView>
+  );
+}
+
+export function NotificationsTab({
+  onBack,
+}: {
+  onBack: () => void;
+}) {
+  return (
+    <ScreenScrollView backgroundColor={colors.surface}>
+      <View style={styles.titleBar}>
+        <AppButton
+          variant="ghost"
+          size="icon"
+          icon={<ArrowLeft size={20} color={colors.text} />}
+          onPress={onBack}
+        />
+        <Text style={styles.titleBarText}>Notifications</Text>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <View style={styles.notificationsList}>
+        {notifications.map((notification) => (
+          <NotificationRow key={notification.id} notification={notification} />
+        ))}
+      </View>
+    </ScreenScrollView>
+  );
+}
+
+export function FindPage() {
+  const [activeTab, setActiveTab] = useState<
+    'buddies' | 'activities' | 'post-buddy' | 'post-event'
+  >('buddies');
+  const [showPostOptions, setShowPostOptions] = useState(false);
+  const [buddyItems, setBuddyItems] = useState<BuddyPost[]>(buddyPosts);
+  const [activityItems, setActivityItems] = useState<ActivityItem[]>(activities);
+
+  return (
+    <>
+      <ScreenScrollView backgroundColor={colors.background}>
+        <View style={styles.findHeader}>
+          <Text style={styles.findTitle}>Find</Text>
+          <Text style={styles.findSubtitle}>Connect with pet lovers nearby</Text>
+        </View>
+
+        <View style={styles.findButtonRowWrap}>
+          <View style={styles.findButtonRow}>
+            <AppButton
+              label="Buddies"
+              variant={activeTab === 'buddies' ? 'outline' : 'ghost'}
+              fullWidth
+              style={[
+                styles.findTabButton,
+                activeTab === 'buddies' && styles.findTabButtonActive,
+              ]}
+              icon={<Users size={20} color={activeTab === 'buddies' ? colors.primary : colors.text} />}
+              onPress={() => setActiveTab('buddies')}
+            />
+            <AppButton
+              label="Activities"
+              variant={activeTab === 'activities' ? 'outline' : 'ghost'}
+              fullWidth
+              style={[
+                styles.findTabButton,
+                activeTab === 'activities' && styles.findTabButtonActive,
+              ]}
+              icon={<Compass size={20} color={activeTab === 'activities' ? colors.primary : colors.text} />}
+              onPress={() => setActiveTab('activities')}
+            />
+            <AppButton
+              label="Post"
+              fullWidth
+              style={styles.findPostButton}
+              icon={<Plus size={20} color={colors.white} />}
+              onPress={() => setShowPostOptions(true)}
+            />
+          </View>
+        </View>
+
+        {activeTab === 'buddies' ? <FindBuddiesTab posts={buddyItems} /> : null}
+        {activeTab === 'activities' ? <FindActivitiesTab items={activityItems} /> : null}
+        {activeTab === 'post-buddy' ? (
+          <PostBuddySearchTab
+            onSaveDraft={(title) =>
+              showAppNotice(
+                'Buddy draft saved',
+                `${title || 'Your buddy search'} is ready to revisit later.`,
+              )
+            }
+            onPost={(post) => {
+              setBuddyItems((current) => [post, ...current]);
+              setActiveTab('buddies');
+              showAppNotice(
+                'Buddy search posted',
+                'Your walking buddy request is now live for the community.',
+              );
+            }}
+          />
+        ) : null}
+        {activeTab === 'post-event' ? (
+          <PostActivityTab
+            onSaveDraft={(title) =>
+              showAppNotice(
+                'Activity draft saved',
+                `${title || 'Your activity'} is ready to publish later.`,
+              )
+            }
+            onPublish={(activity) => {
+              setActivityItems((current) => [activity, ...current]);
+              setActiveTab('activities');
+              showAppNotice(
+                'Activity published',
+                'Your new event is now visible in local discovery.',
+              );
+            }}
+          />
+        ) : null}
+      </ScreenScrollView>
+
+      <AppModal
+        visible={showPostOptions}
+        onClose={() => setShowPostOptions(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>What would you like to post?</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Choose an option to post a new item.
+        </Text>
+        <View style={{ gap: spacing.md, marginTop: spacing.md }}>
+          <AppButton
+            label="Post a Buddies Search"
+            variant="outline"
+            icon={<Users size={22} color={colors.primary} />}
+            style={styles.modalOptionButton}
+            onPress={() => {
+              setActiveTab('post-buddy');
+              setShowPostOptions(false);
+            }}
+          />
+          <AppButton
+            label="Post an Event"
+            icon={<Calendar size={22} color={colors.white} />}
+            style={styles.modalOptionButton}
+            onPress={() => {
+              setActiveTab('post-event');
+              setShowPostOptions(false);
+            }}
+          />
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
+  const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
+  const [showFilterDialog, setShowFilterDialog] = useState(false);
+  const [joinedIds, setJoinedIds] = useState<string[]>([]);
+  const [messageTarget, setMessageTarget] = useState<BuddyPost | null>(null);
+  const [messageText, setMessageText] = useState('');
+
+  const filtered = useMemo(() => {
+    switch (filter) {
+      case 'today':
+        return posts.filter((post) => post.date === 'Today' || post.date === 'Tomorrow');
+      case 'nearby':
+        return posts.filter((post) => post.distance.includes('0.') || post.distance.includes('1.'));
+      case 'large':
+        return posts.filter((post) => post.petSize === 'Large');
+      default:
+        return posts;
+    }
+  }, [filter, posts]);
+
+  const toggleJoin = (post: BuddyPost) => {
+    setJoinedIds((current) =>
+      current.includes(post.id)
+        ? current.filter((id) => id !== post.id)
+        : [...current, post.id],
+    );
+  };
+
+  const sendMessage = () => {
+    const nextMessage = messageText.trim();
+    if (!messageTarget || !nextMessage) {
+      showAppNotice(
+        'Write a message',
+        'Add a quick note before sending your buddy request.',
+      );
+      return;
+    }
+
+    showAppNotice(
+      'Buddy message sent',
+      `Your message to ${messageTarget.username} is ready to go.`,
+    );
+    setMessageText('');
+    setMessageTarget(null);
+  };
+
+  return (
+    <>
+      <View style={styles.findSection}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label="Today" active={filter === 'today'} onPress={() => setFilter('today')} />
+          <Chip label="Nearby" active={filter === 'nearby'} onPress={() => setFilter('nearby')} />
+          <Chip label="Large Dogs" active={filter === 'large'} onPress={() => setFilter('large')} />
+          <Chip
+            label="Filter"
+            icon={<Filter size={14} color={colors.textMuted} />}
+            onPress={() => setShowFilterDialog(true)}
+          />
+        </ScrollView>
+
+        <InfoBanner
+          icon={<Dog size={18} color={colors.primary} />}
+          title="Find Your Perfect Walking Buddy"
+          description="Connect with nearby pet owners for walks, playtime, and adventures!"
+        />
+
+        <View style={styles.cardStack}>
+          {filtered.map((post) => {
+            const joined = joinedIds.includes(post.id);
+            return (
+              <Card key={post.id} style={styles.findCard}>
+                <View style={styles.findUserRow}>
+                  <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.findUserMeta}>
+                      <View>
+                        <Text style={styles.findUserName}>{post.username}</Text>
+                        <Text style={styles.findUserTime}>{post.posted}</Text>
+                      </View>
+                      <Badge label={post.distance} variant="primary" />
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.petMetaCard}>
+                  <Dog size={16} color={colors.primary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.petMetaTitle}>
+                      {post.petName}
+                      <Text style={styles.petMetaDivider}> • </Text>
+                      <Text style={styles.petMetaSub}>{post.petBreed}</Text>
+                    </Text>
+                  </View>
+                  <Badge label={post.petSize} variant="outline" />
+                </View>
+
+                <View style={styles.findDetailList}>
+                  <View style={styles.findDetailRow}>
+                    <MapPin size={16} color={colors.textSoft} />
+                    <Text style={styles.findDetailText}>{post.location}</Text>
+                  </View>
+                  <View style={styles.findDetailRow}>
+                    <Calendar size={16} color={colors.textSoft} />
+                    <Text style={styles.findDetailText}>
+                      {post.date} at {post.time}
+                    </Text>
+                    <Badge label={`${post.pace} pace`} variant="secondary" />
+                  </View>
+                </View>
+
+                <Text style={styles.findMessage}>{post.message}</Text>
+
+                <View style={styles.findActionRow}>
+                  <AppButton
+                    label={joined ? 'Joined' : 'Join Walk'}
+                    icon={<CheckCircle size={16} color={colors.white} />}
+                    variant={joined ? 'secondary' : 'primary'}
+                    fullWidth
+                    style={{ flex: 1 }}
+                    onPress={() => toggleJoin(post)}
+                  />
+                  <AppButton
+                    label="Message"
+                    variant="outline"
+                    icon={<MessageCircle size={16} color={colors.primary} />}
+                    fullWidth
+                    style={{ flex: 1 }}
+                    onPress={() => setMessageTarget(post)}
+                  />
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+      </View>
+
+      <AppModal
+        visible={showFilterDialog}
+        onClose={() => setShowFilterDialog(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Buddy filters</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Jump straight to the type of walking match you want to browse.
+        </Text>
+        <View style={styles.dialogChipWrap}>
+          <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label="Today" active={filter === 'today'} onPress={() => setFilter('today')} />
+          <Chip label="Nearby" active={filter === 'nearby'} onPress={() => setFilter('nearby')} />
+          <Chip label="Large Dogs" active={filter === 'large'} onPress={() => setFilter('large')} />
+        </View>
+        <AppButton
+          label="Done"
+          fullWidth
+          style={{ marginTop: spacing.md }}
+          onPress={() => setShowFilterDialog(false)}
+        />
+      </AppModal>
+
+      <AppModal
+        visible={!!messageTarget}
+        onClose={() => setMessageTarget(null)}
+        presentation="center"
+      >
+        {messageTarget ? (
+          <View style={{ gap: spacing.md }}>
+            <Text style={styles.modalDialogTitle}>Message {messageTarget.username}</Text>
+            <Text style={styles.modalDialogSubtitle}>
+              Reach out about walking with {messageTarget.petName} at {messageTarget.location}.
+            </Text>
+            <InputField
+              label="Message"
+              value={messageText}
+              onChangeText={setMessageText}
+              placeholder="Hi! We'd love to join your walk."
+              multiline
+              numberOfLines={4}
+            />
+            <View style={styles.formActionRow}>
+              <AppButton
+                label="Close"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() => setMessageTarget(null)}
+              />
+              <AppButton
+                label="Send"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={sendMessage}
+              />
+            </View>
+          </View>
+        ) : null}
+      </AppModal>
+    </>
+  );
+}
+
+function FindActivitiesTab({ items }: { items: ActivityItem[] }) {
+  const [filter, setFilter] = useState<'all' | 'weekend' | 'nearby' | 'playdate'>('all');
+  const [showFilterDialog, setShowFilterDialog] = useState(false);
+  const [joinedIds, setJoinedIds] = useState<string[]>([]);
+  const [visibleCount, setVisibleCount] = useState(3);
+  const [selectedActivity, setSelectedActivity] = useState<ActivityItem | null>(null);
+
+  const filtered = useMemo(() => {
+    switch (filter) {
+      case 'weekend':
+        return items.filter((activity) =>
+          ['Saturday', 'This Sunday', 'Next Saturday'].includes(activity.date),
+        );
+      case 'nearby':
+        return items.filter((activity) =>
+          activity.distance.startsWith('0.') || activity.distance.startsWith('1.'),
+        );
+      case 'playdate':
+        return items.filter((activity) =>
+          activity.type.toLowerCase().includes('play'),
+        );
+      default:
+        return items;
+    }
+  }, [filter, items]);
+
+  const visibleItems = filtered.slice(0, visibleCount);
+
+  const toggleJoin = (activity: ActivityItem) => {
+    setJoinedIds((current) =>
+      current.includes(activity.id)
+        ? current.filter((id) => id !== activity.id)
+        : [...current, activity.id],
+    );
+  };
+
+  return (
+    <>
+      <View style={styles.findSection}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label="This Weekend" active={filter === 'weekend'} onPress={() => setFilter('weekend')} />
+          <Chip label="Nearby" active={filter === 'nearby'} onPress={() => setFilter('nearby')} />
+          <Chip label="Playdates" active={filter === 'playdate'} onPress={() => setFilter('playdate')} />
+          <Chip
+            label="Filter"
+            icon={<Filter size={14} color={colors.textMuted} />}
+            onPress={() => setShowFilterDialog(true)}
+          />
+        </ScrollView>
+
+        <View style={styles.cardStack}>
+          {visibleItems.map((activity) => (
+            <ActivityCard
+              key={activity.id}
+              activity={activity}
+              joined={joinedIds.includes(activity.id)}
+              onJoin={() => toggleJoin(activity)}
+              onViewDetails={() => setSelectedActivity(activity)}
+            />
+          ))}
+        </View>
+
+        <AppButton
+          label="Load More Activities"
+          variant="outline"
+          style={{ marginHorizontal: spacing.lg }}
+          onPress={() => {
+            if (visibleCount >= filtered.length) {
+              showAppNotice(
+                'All caught up',
+                'You have already loaded every matching activity.',
+              );
+              return;
+            }
+
+            setVisibleCount((current) => current + 3);
+          }}
+        />
+      </View>
+
+      <AppModal
+        visible={showFilterDialog}
+        onClose={() => setShowFilterDialog(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Activity filters</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Narrow the community events list to the vibe you want.
+        </Text>
+        <View style={styles.dialogChipWrap}>
+          <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label="This Weekend" active={filter === 'weekend'} onPress={() => setFilter('weekend')} />
+          <Chip label="Nearby" active={filter === 'nearby'} onPress={() => setFilter('nearby')} />
+          <Chip label="Playdates" active={filter === 'playdate'} onPress={() => setFilter('playdate')} />
+        </View>
+        <AppButton
+          label="Done"
+          fullWidth
+          style={{ marginTop: spacing.md }}
+          onPress={() => setShowFilterDialog(false)}
+        />
+      </AppModal>
+
+      <AppModal
+        visible={!!selectedActivity}
+        onClose={() => setSelectedActivity(null)}
+        presentation="center"
+      >
+        {selectedActivity ? (
+          <View style={{ gap: spacing.md }}>
+            <Text style={styles.modalDialogTitle}>{selectedActivity.title}</Text>
+            <Text style={styles.modalDialogSubtitle}>
+              {selectedActivity.date} at {selectedActivity.time} · {selectedActivity.location}
+            </Text>
+            <Text style={styles.locationDescription}>{selectedActivity.description}</Text>
+            <View style={styles.locationFacilityRow}>
+              <Badge label={selectedActivity.type} variant="primary" />
+              <Badge label={selectedActivity.petRequirement} variant="outline" />
+              <Badge
+                label={`${selectedActivity.currentParticipants}/${selectedActivity.maxParticipants}`}
+                variant="secondary"
+              />
+            </View>
+            <View style={styles.formActionRow}>
+              <AppButton
+                label="Share"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() =>
+                  shareContent({
+                    title: selectedActivity.title,
+                    message: `${selectedActivity.title} · ${selectedActivity.date} at ${selectedActivity.time} · ${selectedActivity.location}`,
+                    fallbackTitle: 'Activity copied instead',
+                  })
+                }
+              />
+              <AppButton
+                label="Close"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() => setSelectedActivity(null)}
+              />
+            </View>
+          </View>
+        ) : null}
+      </AppModal>
+    </>
+  );
+}
+
+function PostBuddySearchTab({
+  onSaveDraft,
+  onPost,
+}: {
+  onSaveDraft: (title: string) => void;
+  onPost: (post: BuddyPost) => void;
+}) {
+  const [isPublic, setIsPublic] = useState(true);
+  const [title, setTitle] = useState('');
+  const [about, setAbout] = useState('');
+  const [location, setLocation] = useState('');
+  const [selectedDays, setSelectedDays] = useState<string[]>([]);
+  const [petType, setPetType] = useState<string>();
+  const [petSize, setPetSize] = useState<string>();
+  const [petAge, setPetAge] = useState<string>();
+  const [walkTime, setWalkTime] = useState<string>();
+  const [travelDistance, setTravelDistance] = useState<string>();
+  const [lookingFor, setLookingFor] = useState<string>();
+  const [selectedPhoto, setSelectedPhoto] = useState<string>();
+  const [showPhotoPicker, setShowPhotoPicker] = useState(false);
+
+  const toggleDay = (day: string) => {
+    setSelectedDays((current) =>
+      current.includes(day) ? current.filter((item) => item !== day) : [...current, day],
+    );
+  };
+
+  const resetForm = () => {
+    setTitle('');
+    setAbout('');
+    setLocation('');
+    setSelectedDays([]);
+    setPetType(undefined);
+    setPetSize(undefined);
+    setPetAge(undefined);
+    setWalkTime(undefined);
+    setTravelDistance(undefined);
+    setLookingFor(undefined);
+    setSelectedPhoto(undefined);
+    setIsPublic(true);
+  };
+
+  const handlePublish = () => {
+    if (
+      !title.trim() ||
+      !about.trim() ||
+      !location.trim() ||
+      !selectedDays.length ||
+      !petType ||
+      !walkTime ||
+      !lookingFor
+    ) {
+      showAppNotice(
+        'Complete the post first',
+        'Fill in the required title, details, days, location, pet type, walking time, and buddy preference.',
+      );
+      return;
+    }
+
+    onPost({
+      id: `buddy-${Date.now()}`,
+      username: currentUser.username,
+      userAvatar: currentUser.avatar,
+      petName: currentUser.pets[0]?.name || 'Your pup',
+      petBreed: currentUser.pets[0]?.breed || 'Companion dog',
+      petSize:
+        petSize === 'small'
+          ? 'Small'
+          : petSize === 'medium'
+            ? 'Medium'
+            : petSize === 'large'
+              ? 'Large'
+              : petSize === 'xlarge'
+                ? 'Extra Large'
+                : 'Flexible',
+      location: location.trim(),
+      time: walkTime.replace(/-/g, ' '),
+      date:
+        selectedDays.length === 7
+          ? 'Any day'
+          : selectedDays.join('/'),
+      message: about.trim(),
+      distance:
+        travelDistance === '1'
+          ? '1 mi radius'
+          : travelDistance === '3'
+            ? '3 mi radius'
+            : travelDistance === '5'
+              ? '5 mi radius'
+              : travelDistance === '10'
+                ? '10 mi radius'
+                : 'Flexible distance',
+      posted: 'Just now',
+      pace: lookingFor === 'any' ? 'Flexible' : 'Matched',
+    });
+    resetForm();
+  };
+
+  return (
+    <>
+      <View style={styles.formScreen}>
+      <InfoBanner
+        icon={<Users size={18} color={colors.white} />}
+        title="Find Walking Buddies"
+        description="Post your availability and preferences to find perfect walking companions for your pet!"
+        color={colors.primary}
+        backgroundColor="#E8EEFF"
+      />
+
+      <Card style={styles.formCard}>
+        <Text style={styles.formTitle}>Buddy Search Details</Text>
+
+        <InputField label="Post Title *" value={title} onChangeText={setTitle} placeholder="e.g., Looking for morning walking buddy" />
+
+        <SelectField
+          label="Your Pet Type *"
+          placeholder="Select your pet type"
+          value={petType}
+          onChange={setPetType}
+          options={[
+            { label: 'Dog', value: 'dog' },
+            { label: 'Cat', value: 'cat' },
+            { label: 'Other', value: 'other' },
+          ]}
+        />
+
+        <View style={styles.formTwoCol}>
+          <View style={{ flex: 1 }}>
+            <SelectField
+              label="Pet Size"
+              placeholder="Select size"
+              value={petSize}
+              onChange={setPetSize}
+              options={[
+                { label: 'Small (0-20 lbs)', value: 'small' },
+                { label: 'Medium (21-50 lbs)', value: 'medium' },
+                { label: 'Large (51-100 lbs)', value: 'large' },
+                { label: 'Extra Large (100+ lbs)', value: 'xlarge' },
+              ]}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <SelectField
+              label="Pet Age"
+              placeholder="Select age"
+              value={petAge}
+              onChange={setPetAge}
+              options={[
+                { label: 'Puppy (0-1 year)', value: 'puppy' },
+                { label: 'Young (1-3 years)', value: 'young' },
+                { label: 'Adult (3-7 years)', value: 'adult' },
+                { label: 'Senior (7+ years)', value: 'senior' },
+              ]}
+            />
+          </View>
+        </View>
+
+        <InputField
+          label="About You & Your Pet *"
+          value={about}
+          onChangeText={setAbout}
+          placeholder="Tell potential buddies about yourself and your pet..."
+          multiline
+          numberOfLines={4}
+        />
+
+        <SelectField
+          label="Preferred Walking Time *"
+          placeholder="When do you prefer to walk?"
+          value={walkTime}
+          onChange={setWalkTime}
+          options={[
+            { label: 'Early Morning (5-8 AM)', value: 'early-morning' },
+            { label: 'Morning (8-11 AM)', value: 'morning' },
+            { label: 'Midday (11 AM-2 PM)', value: 'midday' },
+            { label: 'Afternoon (2-5 PM)', value: 'afternoon' },
+            { label: 'Evening (5-8 PM)', value: 'evening' },
+            { label: 'Night (8 PM+)', value: 'night' },
+            { label: 'Flexible', value: 'flexible' },
+          ]}
+        />
+
+        <View style={{ gap: spacing.sm }}>
+          <Text style={styles.fieldTitle}>Days Available *</Text>
+          <View style={styles.daysGrid}>
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
+              <Chip
+                key={day}
+                label={day}
+                active={selectedDays.includes(day)}
+                onPress={() => toggleDay(day)}
+              />
+            ))}
+          </View>
+        </View>
+
+        <InputField
+          label="Preferred Area *"
+          value={location}
+          onChangeText={setLocation}
+          placeholder="Enter your area or neighborhood"
+          icon={<MapPin size={16} color={colors.textSoft} />}
+        />
+
+        <SelectField
+          label="Distance Willing to Travel"
+          placeholder="How far will you travel?"
+          value={travelDistance}
+          onChange={setTravelDistance}
+          options={[
+            { label: 'Within 1 mile', value: '1' },
+            { label: 'Within 3 miles', value: '3' },
+            { label: 'Within 5 miles', value: '5' },
+            { label: 'Within 10 miles', value: '10' },
+            { label: 'Any distance', value: 'any' },
+          ]}
+        />
+
+        <SelectField
+          label="Looking For *"
+          placeholder="What type of buddy are you seeking?"
+          value={lookingFor}
+          onChange={setLookingFor}
+          options={[
+            { label: 'Any Pet Owner', value: 'any' },
+            { label: 'Dog Owners Only', value: 'dogs' },
+            { label: 'Cat Owners Only', value: 'cats' },
+            { label: 'Small Dog Owners', value: 'small-dogs' },
+            { label: 'Large Dog Owners', value: 'large-dogs' },
+            { label: 'Similar Size Pets', value: 'similar' },
+            { label: 'Similar Age Pets', value: 'similar-age' },
+          ]}
+        />
+
+        <UploadPlaceholder
+          label="Add Pet Photo (Optional)"
+          description="Add a photo of your pet"
+          previewUri={selectedPhoto}
+          onPress={() => setShowPhotoPicker(true)}
+        />
+
+        <ToggleRow
+          title="Public Post"
+          description={isPublic ? 'Anyone can see your buddy search' : 'Only approved connections can see this'}
+          value={isPublic}
+          onValueChange={setIsPublic}
+        />
+
+        <WarningCard>
+          For your safety, meet in public places and let someone know where you're going. Never share personal information until you feel comfortable.
+        </WarningCard>
+
+        <View style={styles.formActionRow}>
+          <AppButton
+            label="Save Draft"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => onSaveDraft(title.trim())}
+          />
+          <AppButton
+            label="Post Buddy Search"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={handlePublish}
+          />
+        </View>
+      </Card>
+      </View>
+
+      <AppModal
+        visible={showPhotoPicker}
+        onClose={() => setShowPhotoPicker(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Choose a pet photo</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Pick one of your current Pawchio images to pair with this buddy post.
+        </Text>
+        <View style={styles.galleryGrid}>
+          {galleryImages.map((image) => (
+            <Pressable
+              key={image}
+              onPress={() => {
+                setSelectedPhoto(image);
+                setShowPhotoPicker(false);
+              }}
+              style={styles.galleryTile}
+            >
+              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+            </Pressable>
+          ))}
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+function PostActivityTab({
+  onSaveDraft,
+  onPublish,
+}: {
+  onSaveDraft: (title: string) => void;
+  onPublish: (activity: ActivityItem) => void;
+}) {
+  const [isPublic, setIsPublic] = useState(true);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
+  const [location, setLocation] = useState('');
+  const [maxParticipants, setMaxParticipants] = useState('');
+  const [activityType, setActivityType] = useState<string>();
+  const [requirements, setRequirements] = useState<string>();
+  const [selectedPhoto, setSelectedPhoto] = useState<string>();
+  const [showPhotoPicker, setShowPhotoPicker] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [selectedPreset, setSelectedPreset] = useState<(typeof presetLocations)[number] | null>(null);
+
+  const resetForm = () => {
+    setIsPublic(true);
+    setTitle('');
+    setDescription('');
+    setDate('');
+    setTime('');
+    setLocation('');
+    setMaxParticipants('');
+    setActivityType(undefined);
+    setRequirements(undefined);
+    setSelectedPhoto(undefined);
+    setSelectedPreset(null);
+  };
+
+  const handlePublish = () => {
+    if (
+      !title.trim() ||
+      !description.trim() ||
+      !date.trim() ||
+      !time.trim() ||
+      !location.trim() ||
+      !activityType
+    ) {
+      showAppNotice(
+        'Complete the activity details',
+        'Fill in the required title, type, description, date, time, and location first.',
+      );
+      return;
+    }
+
+    onPublish({
+      id: `activity-${Date.now()}`,
+      title: title.trim(),
+      type: activityType.replace(/-/g, ' '),
+      organizer: currentUser.username,
+      organizerAvatar: currentUser.avatar,
+      date: date.trim(),
+      time: time.trim(),
+      location: location.trim(),
+      description: description.trim(),
+      maxParticipants: Number(maxParticipants) || 20,
+      currentParticipants: 1,
+      petRequirement: requirements ? requirements.replace(/-/g, ' ') : 'All pets welcome',
+      distance: selectedPreset ? 'Pinned just now' : 'New',
+      image: selectedPhoto,
+    });
+    resetForm();
+  };
+
+  return (
+    <>
+      <View style={styles.formScreen}>
+      <InfoBanner
+        icon={<Calendar size={18} color={colors.white} />}
+        title="Create an Activity or Event"
+        description="Organize playdates, group walks, cafe meetups, or any pet-friendly gathering!"
+        color={colors.primary}
+        backgroundColor="#E8EEFF"
+      />
+
+      <Card style={styles.formCard}>
+        <Text style={styles.formTitle}>Activity Details</Text>
+
+        <InputField
+          label="Activity Title *"
+          value={title}
+          onChangeText={setTitle}
+          placeholder="e.g., Group Dog Playdate at Riverside Park"
+        />
+
+        <SelectField
+          label="Activity Type *"
+          placeholder="Select activity type"
+          value={activityType}
+          onChange={setActivityType}
+          options={[
+            { label: 'Group Walk', value: 'walk' },
+            { label: 'Playdate', value: 'playdate' },
+            { label: 'Cafe Meetup', value: 'cafe' },
+            { label: 'Park Hangout', value: 'park' },
+            { label: 'Beach Trip', value: 'beach' },
+            { label: 'Training Session', value: 'training' },
+            { label: 'Other', value: 'other' },
+          ]}
+        />
+
+        <InputField
+          label="Description *"
+          value={description}
+          onChangeText={setDescription}
+          placeholder="Describe your activity..."
+          multiline
+          numberOfLines={4}
+        />
+
+        <View style={styles.formTwoCol}>
+          <View style={{ flex: 1 }}>
+            <InputField
+              label="Date *"
+              value={date}
+              onChangeText={setDate}
+              placeholder="YYYY-MM-DD"
+              icon={<Calendar size={16} color={colors.textSoft} />}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <InputField
+              label="Time *"
+              value={time}
+              onChangeText={setTime}
+              placeholder="3:00 PM"
+              icon={<Calendar size={16} color={colors.textSoft} />}
+            />
+          </View>
+        </View>
+
+        <InputField
+          label="Location *"
+          value={location}
+          onChangeText={setLocation}
+          placeholder="Enter address or place name"
+          icon={<MapPin size={16} color={colors.textSoft} />}
+        />
+
+        <Pressable style={styles.mapPreview} onPress={() => setShowLocationPicker(true)}>
+          <MapPin size={28} color={colors.textSoft} />
+          <Text style={styles.mapPreviewText}>
+            {selectedPreset ? selectedPreset.label : 'Map preview will appear here'}
+          </Text>
+          <Text style={styles.mapPreviewSubtext}>
+            {selectedPreset ? selectedPreset.address : 'Tap to adjust location'}
+          </Text>
+        </Pressable>
+
+        <InputField
+          label="Max Participants"
+          value={maxParticipants}
+          onChangeText={setMaxParticipants}
+          placeholder="Leave empty for unlimited"
+          icon={<Users size={16} color={colors.textSoft} />}
+          keyboardType="numeric"
+        />
+
+        <SelectField
+          label="Pet Requirements"
+          placeholder="Any pets welcome"
+          value={requirements}
+          onChange={setRequirements}
+          options={[
+            { label: 'All Pets Welcome', value: 'all' },
+            { label: 'Dogs Only', value: 'dogs-only' },
+            { label: 'Cats Only', value: 'cats-only' },
+            { label: 'Small Pets Only', value: 'small' },
+            { label: 'Large Pets Only', value: 'large' },
+            { label: 'Friendly Pets Only', value: 'friendly' },
+          ]}
+        />
+
+        <UploadPlaceholder
+          label="Add Photo (Optional)"
+          description="Add a cover photo"
+          previewUri={selectedPhoto}
+          onPress={() => setShowPhotoPicker(true)}
+        />
+
+        <ToggleRow
+          title="Public Activity"
+          description={isPublic ? 'Anyone can see and join this activity' : 'Only invited people can see this activity'}
+          value={isPublic}
+          onValueChange={setIsPublic}
+        />
+
+        <WarningCard>
+          Please ensure your activity follows community guidelines and local regulations regarding pets in public spaces.
+        </WarningCard>
+
+        <View style={styles.formActionRow}>
+          <AppButton
+            label="Save Draft"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => onSaveDraft(title.trim())}
+          />
+          <AppButton
+            label="Publish Activity"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={handlePublish}
+          />
+        </View>
+      </Card>
+      </View>
+
+      <AppModal
+        visible={showPhotoPicker}
+        onClose={() => setShowPhotoPicker(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Choose a cover photo</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Pick one of your existing images for this community event.
+        </Text>
+        <View style={styles.galleryGrid}>
+          {galleryImages.map((image) => (
+            <Pressable
+              key={image}
+              onPress={() => {
+                setSelectedPhoto(image);
+                setShowPhotoPicker(false);
+              }}
+              style={styles.galleryTile}
+            >
+              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+            </Pressable>
+          ))}
+        </View>
+      </AppModal>
+
+      <AppModal
+        visible={showLocationPicker}
+        onClose={() => setShowLocationPicker(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Pick a meetup pin</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Choose a sample location for the event map preview.
+        </Text>
+        <View style={styles.dialogStack}>
+          {presetLocations.map((preset) => (
+            <AppButton
+              key={preset.label}
+              label={preset.label}
+              variant={selectedPreset?.label === preset.label ? 'secondary' : 'outline'}
+              fullWidth
+              onPress={() => {
+                setSelectedPreset(preset);
+                setLocation(preset.address);
+                setShowLocationPicker(false);
+              }}
+            />
+          ))}
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+export function PetFriendlyMap() {
+  const [markerItems, setMarkerItems] = useState<MapMarker[]>(mapMarkers);
+  const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
+  const [showAddDialog, setShowAddDialog] = useState(false);
+  const [filter, setFilter] = useState<'all' | MapMarkerType>('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [placeType, setPlaceType] = useState<string>();
+  const [placeName, setPlaceName] = useState('');
+  const [address, setAddress] = useState('');
+  const [description, setDescription] = useState('');
+  const [facilities, setFacilities] = useState('');
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [draftCoordinates, setDraftCoordinates] = useState<{
+    lat: number;
+    lng: number;
+    label: string;
+  } | null>(null);
+
+  const filteredMarkers = useMemo(() => {
+    let results =
+      filter === 'all'
+        ? markerItems
+        : markerItems.filter((marker) => marker.type === filter);
+    const normalized = searchTerm.trim().toLowerCase();
+    if (normalized) {
+      results = results.filter((marker) =>
+        [marker.name, marker.description].some((value) =>
+          value.toLowerCase().includes(normalized),
+        ),
+      );
+    }
+    return results;
+  }, [filter, markerItems, searchTerm]);
+
+  const resetLocationDraft = () => {
+    setPlaceType(undefined);
+    setPlaceName('');
+    setAddress('');
+    setDescription('');
+    setFacilities('');
+    setDraftCoordinates(null);
+  };
+
+  const handleAddLocation = () => {
+    if (!placeType || !placeName.trim() || !address.trim() || !description.trim()) {
+      showAppNotice(
+        'Complete the location details',
+        'Add the place type, name, address, and description before publishing.',
+      );
+      return;
+    }
+
+    const nextMarker: MapMarker = {
+      id: `marker-${Date.now()}`,
+      name: placeName.trim(),
+      type: placeType as MapMarkerType,
+      lat: draftCoordinates?.lat || 40.7829,
+      lng: draftCoordinates?.lng || -73.9654,
+      rating: placeType === 'warning' ? 0 : 5,
+      reviews: 1,
+      distance: 'New',
+      description: description.trim(),
+      facilities: facilities
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    };
+
+    setMarkerItems((current) => [nextMarker, ...current]);
+    setSelectedMarker(nextMarker);
+    setShowAddDialog(false);
+    resetLocationDraft();
+    showAppNotice(
+      'Location added',
+      `${nextMarker.name} is now pinned on your community map.`,
+    );
+  };
+
+  return (
+    <>
+      <ScreenScrollView backgroundColor={colors.surface}>
+        <View style={styles.findHeader}>
+          <View style={styles.mapTitleRow}>
+            <View>
+              <Text style={styles.findTitle}>Pet-Friendly Places</Text>
+              <Text style={styles.findSubtitle}>Discover cafes, parks, hotels, and helpful local spots.</Text>
+            </View>
+            <AppButton
+              label="Add Place"
+              size="sm"
+              icon={<Plus size={16} color={colors.white} />}
+              onPress={() => setShowAddDialog(true)}
+            />
+          </View>
+
+          <InputField
+            value={searchTerm}
+            onChangeText={setSearchTerm}
+            placeholder="Search pet-friendly places..."
+            icon={<Search size={16} color={colors.textSoft} />}
+          />
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+            <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
+            <Chip label="Food" active={filter === 'restaurant'} onPress={() => setFilter('restaurant')} icon={<Utensils size={14} color={filter === 'restaurant' ? colors.white : colors.textMuted} />} />
+            <Chip label="Parks" active={filter === 'park'} onPress={() => setFilter('park')} icon={<Trees size={14} color={filter === 'park' ? colors.white : colors.textMuted} />} />
+            <Chip label="Hotels" active={filter === 'hotel'} onPress={() => setFilter('hotel')} icon={<Hotel size={14} color={filter === 'hotel' ? colors.white : colors.textMuted} />} />
+            <Chip label="Warnings" active={filter === 'warning'} onPress={() => setFilter('warning')} icon={<AlertTriangle size={14} color={filter === 'warning' ? colors.white : colors.textMuted} />} />
+          </ScrollView>
+        </View>
+
+        <View style={styles.mapCanvas}>
+          <View style={styles.mapBackdropCopy}>
+            <MapPin size={64} color={colors.gray400} />
+            <Text style={styles.mapCanvasTitle}>Interactive Map View</Text>
+            <Text style={styles.mapCanvasSubtitle}>Markers for pet-friendly locations</Text>
+          </View>
+
+          {filteredMarkers.slice(0, 4).map((marker, index) => (
+            <Pressable
+              key={marker.id}
+              onPress={() => setSelectedMarker(marker)}
+              style={[
+                styles.mapMarker,
+                {
+                  backgroundColor: getMarkerColor(marker.type),
+                  left: `${18 + index * 20}%`,
+                  top: `${24 + (index % 3) * 18}%`,
+                },
+              ]}
+            >
+              {renderMarkerIcon(marker.type, colors.white)}
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.locationsSection}>
+          <View style={styles.locationTitleRow}>
+            <Text style={styles.formSectionTitle}>Nearby Locations</Text>
+            <Badge label={`${filteredMarkers.length} places`} variant="secondary" />
+          </View>
+
+          <View style={styles.cardStack}>
+            {filteredMarkers.map((marker) => (
+              <Card key={marker.id} style={styles.locationCard}>
+                <Pressable onPress={() => setSelectedMarker(marker)} style={styles.locationCardInner}>
+                  <View
+                    style={[
+                      styles.locationIconWrap,
+                      { backgroundColor: getMarkerColor(marker.type) },
+                    ]}
+                  >
+                    {renderMarkerIcon(marker.type, colors.white)}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.locationCardHeader}>
+                      <Text style={styles.locationName}>{marker.name}</Text>
+                      <Badge label={marker.distance} variant="outline" />
+                    </View>
+
+                    {marker.type !== 'warning' ? (
+                      <View style={styles.locationRatingRow}>
+                        <Star size={14} color="#FBBF24" fill="#FBBF24" />
+                        <Text style={styles.locationRating}>{marker.rating}</Text>
+                        <Text style={styles.locationReviews}>({marker.reviews} reviews)</Text>
+                      </View>
+                    ) : null}
+
+                    <Text style={styles.locationDescription} numberOfLines={2}>
+                      {marker.description}
+                    </Text>
+
+                    {marker.facilities.length ? (
+                      <View style={styles.locationFacilityRow}>
+                        {marker.facilities.slice(0, 3).map((facility: string) => (
+                          <Badge key={facility} label={facility} variant="outline" />
+                        ))}
+                        {marker.facilities.length > 3 ? (
+                          <Badge label={`+${marker.facilities.length - 3}`} variant="outline" />
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    {marker.type === 'warning' ? (
+                      <Badge label="⚠️ Caution Required" variant="danger" style={{ marginTop: spacing.sm }} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              </Card>
+            ))}
+          </View>
+        </View>
+      </ScreenScrollView>
+
+      <AppModal
+        visible={showAddDialog}
+        onClose={() => setShowAddDialog(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Add Pet-Friendly Location</Text>
+        <View style={{ gap: spacing.md, marginTop: spacing.md }}>
+          <InputField label="Place Name" value={placeName} onChangeText={setPlaceName} placeholder="Bark & Brew Cafe" />
+          <SelectField
+            label="Type"
+            placeholder="Select type"
+            value={placeType}
+            onChange={setPlaceType}
+            options={[
+              { label: 'Restaurant/Cafe', value: 'restaurant' },
+              { label: 'Hotel', value: 'hotel' },
+              { label: 'Park', value: 'park' },
+              { label: 'Water Station', value: 'water' },
+              { label: 'Warning/Hazard', value: 'warning' },
+            ]}
+          />
+          <InputField
+            label="Address/Location"
+            value={address}
+            onChangeText={setAddress}
+            placeholder="123 Park Ave, NY"
+            icon={<MapPin size={16} color={colors.textSoft} />}
+          />
+          <InputField
+            label="Description"
+            value={description}
+            onChangeText={setDescription}
+            placeholder="Describe the location and pet amenities..."
+            multiline
+            numberOfLines={3}
+          />
+          <InputField
+            label="Facilities (comma separated)"
+            value={facilities}
+            onChangeText={setFacilities}
+            placeholder="Water bowls, Outdoor seating, Treats"
+          />
+          <Pressable
+            style={styles.mapPreview}
+            onPress={() => setShowLocationPicker(true)}
+          >
+            <MapPin size={24} color={colors.textSoft} />
+            <Text style={styles.mapPreviewText}>
+              {draftCoordinates ? draftCoordinates.label : 'Tap to set location on map'}
+            </Text>
+            <Text style={styles.mapPreviewSubtext}>
+              {draftCoordinates ? 'Pinned for this new place' : 'Choose a sample map pin'}
+            </Text>
+          </Pressable>
+          <AppButton label="Add Location" fullWidth onPress={handleAddLocation} />
+        </View>
+      </AppModal>
+
+      <AppModal
+        visible={!!selectedMarker}
+        onClose={() => setSelectedMarker(null)}
+        presentation="center"
+      >
+        {selectedMarker ? (
+          <View style={{ gap: spacing.md }}>
+            <View style={styles.selectedMarkerHeader}>
+              <View
+                style={[
+                  styles.locationIconWrap,
+                  { backgroundColor: getMarkerColor(selectedMarker.type) },
+                ]}
+              >
+                {renderMarkerIcon(selectedMarker.type, colors.white)}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalDialogTitle}>{selectedMarker.name}</Text>
+                <Text style={styles.modalDialogSubtitle}>{selectedMarker.distance} away</Text>
+              </View>
+            </View>
+
+            {selectedMarker.type !== 'warning' ? (
+              <View style={styles.locationRatingRow}>
+                <Star size={15} color="#FBBF24" fill="#FBBF24" />
+                <Text style={styles.locationRating}>{selectedMarker.rating}</Text>
+                <Text style={styles.locationReviews}>
+                  ({selectedMarker.reviews} reviews)
+                </Text>
+              </View>
+            ) : null}
+
+            <Text style={styles.locationDescription}>{selectedMarker.description}</Text>
+
+            {selectedMarker.facilities.length ? (
+              <View style={styles.locationFacilityRow}>
+                {selectedMarker.facilities.map((facility: string) => (
+                  <Badge key={facility} label={facility} variant="secondary" />
+                ))}
+              </View>
+            ) : null}
+
+            <View style={styles.formActionRow}>
+              <AppButton
+                label="Get Directions"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() =>
+                  openMapDirections({
+                    label: selectedMarker.name,
+                    lat: selectedMarker.lat,
+                    lng: selectedMarker.lng,
+                  })
+                }
+              />
+              <AppButton
+                label="Share"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() =>
+                  shareContent({
+                    title: selectedMarker.name,
+                    message: `${selectedMarker.name} · ${selectedMarker.description}`,
+                    fallbackTitle: 'Location copied instead',
+                  })
+                }
+              />
+            </View>
+          </View>
+        ) : null}
+      </AppModal>
+
+      <AppModal
+        visible={showLocationPicker}
+        onClose={() => setShowLocationPicker(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Set the map pin</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Choose a sample location for this community place marker.
+        </Text>
+        <View style={styles.dialogStack}>
+          {presetLocations.map((preset) => (
+            <AppButton
+              key={preset.label}
+              label={preset.label}
+              variant={draftCoordinates?.label === preset.label ? 'secondary' : 'outline'}
+              fullWidth
+              onPress={() => {
+                setDraftCoordinates(preset);
+                if (!address.trim()) {
+                  setAddress(preset.address);
+                }
+                setShowLocationPicker(false);
+              }}
+            />
+          ))}
+        </View>
+      </AppModal>
+    </>
+  );
+}
+
+function NotificationRow({
+  notification,
+}: {
+  notification: NotificationItem;
+}) {
+  const [following, setFollowing] = useState(false);
+
+  return (
+    <View style={styles.notificationRow}>
+      <Avatar uri={notification.userAvatar} label={notification.username} size={46} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.notificationText}>
+          <Text style={{ fontWeight: '700', color: colors.text }}>{notification.username} </Text>
+          <Text style={{ color: colors.gray600 }}>{notification.message}</Text>
+        </Text>
+        <Text style={styles.notificationTime}>{notification.timestamp}</Text>
+      </View>
+      {notification.postImage ? (
+        <Image source={{ uri: notification.postImage }} style={styles.notificationThumb} resizeMode="cover" />
+      ) : (
+        <AppButton
+          label={following ? 'Following' : 'Follow'}
+          variant={following ? 'secondary' : 'outline'}
+          size="sm"
+          onPress={() => setFollowing((current) => !current)}
+        />
+      )}
+    </View>
+  );
+}
+
+function ActivityCard({
+  activity,
+  joined,
+  onJoin,
+  onViewDetails,
+}: {
+  activity: ActivityItem;
+  joined: boolean;
+  onJoin: () => void;
+  onViewDetails: () => void;
+}) {
+  const participantCount = activity.currentParticipants + (joined ? 1 : 0);
+
+  return (
+    <Card style={styles.activityCard}>
+      {activity.image ? (
+        <Image source={{ uri: activity.image }} style={styles.activityImage} resizeMode="cover" />
+      ) : null}
+
+      <View style={styles.activityBody}>
+        <View style={styles.locationCardHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.activityTitle}>{activity.title}</Text>
+            <Badge label={activity.type} variant="primary" style={{ marginTop: 6 }} />
+          </View>
+          <Badge label={activity.distance} variant="outline" />
+        </View>
+
+        <View style={styles.activityOrganizerRow}>
+          <Avatar uri={activity.organizerAvatar} label={activity.organizer} size={24} borderColor={colors.border} />
+          <Text style={styles.activityOrganizerText}>
+            Organized by <Text style={{ fontWeight: '700', color: colors.text }}>{activity.organizer}</Text>
+          </Text>
+        </View>
+
+        <Text style={styles.locationDescription}>{activity.description}</Text>
+
+        <View style={styles.findDetailList}>
+          <View style={styles.findDetailRow}>
+            <Calendar size={16} color={colors.textSoft} />
+            <Text style={styles.findDetailText}>{activity.date}</Text>
+            <Calendar size={16} color={colors.textSoft} />
+            <Text style={styles.findDetailText}>{activity.time}</Text>
+          </View>
+          <View style={styles.findDetailRow}>
+            <MapPin size={16} color={colors.textSoft} />
+            <Text style={styles.findDetailText}>{activity.location}</Text>
+          </View>
+        </View>
+
+        <View style={styles.activityParticipantsCard}>
+          <View style={styles.activityParticipantsLeft}>
+            <Users size={16} color={colors.primary} />
+            <View>
+              <Text style={styles.activityParticipantsText}>
+                {participantCount}/{activity.maxParticipants} joined
+              </Text>
+              <Text style={styles.activityOrganizerText}>{activity.petRequirement}</Text>
+            </View>
+          </View>
+          <View style={styles.participantDots}>
+            {Array.from({ length: Math.min(3, participantCount) }).map((_, index) => (
+              <View key={index} style={styles.participantDot} />
+            ))}
+            {participantCount > 3 ? (
+              <View style={[styles.participantDot, styles.participantOverflow]}>
+                <Text style={styles.participantOverflowText}>+{participantCount - 3}</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+
+        <View style={styles.findActionRow}>
+          <AppButton
+            label={joined ? 'Joined' : 'Join Activity'}
+            icon={<CheckCircle size={16} color={colors.white} />}
+            variant={joined ? 'secondary' : 'primary'}
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={onJoin}
+          />
+          <AppButton
+            label="View Details"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={onViewDetails}
+          />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+function UploadPlaceholder({
+  label,
+  description,
+  previewUri,
+  onPress,
+}: {
+  label: string;
+  description: string;
+  previewUri?: string;
+  onPress?: () => void;
+}) {
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <Text style={styles.fieldTitle}>{label}</Text>
+      <Pressable onPress={onPress}>
+        <Card style={styles.uploadCard}>
+          {previewUri ? (
+            <Image
+              source={{ uri: previewUri }}
+              style={styles.uploadPreviewImage}
+              resizeMode="cover"
+            />
+          ) : (
+            <ImageIcon size={32} color={colors.textSoft} />
+          )}
+          <Text style={styles.uploadText}>
+            {previewUri ? 'Selected image ready' : description}
+          </Text>
+        </Card>
+      </Pressable>
+    </View>
+  );
+}
+
+function WarningCard({ children }: { children: React.ReactNode }) {
+  return (
+    <View style={styles.warningCard}>
+      <AlertCircle size={16} color={colors.warning} />
+      <Text style={styles.warningText}>{children}</Text>
+    </View>
+  );
+}
+
+function getMarkerColor(type: MapMarkerType) {
+  switch (type) {
+    case 'restaurant':
+      return '#3B82F6';
+    case 'hotel':
+      return '#8B5CF6';
+    case 'park':
+      return '#22C55E';
+    case 'water':
+      return '#06B6D4';
+    case 'warning':
+      return '#EF4444';
+    default:
+      return colors.primary;
+  }
+}
+
+function renderMarkerIcon(type: MapMarkerType, color: string) {
+  switch (type) {
+    case 'restaurant':
+      return <Utensils size={16} color={color} />;
+    case 'hotel':
+      return <Hotel size={16} color={color} />;
+    case 'park':
+      return <Trees size={16} color={color} />;
+    case 'water':
+      return <Droplets size={16} color={color} />;
+    case 'warning':
+      return <AlertTriangle size={16} color={color} />;
+    default:
+      return <MapPin size={16} color={color} />;
+  }
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  titleBar: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  titleBarText: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  imageGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  imageGridTile: {
+    width: '33.3333%',
+    aspectRatio: 1,
+    padding: 1,
+  },
+  imageGridImage: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: colors.gray100,
+  },
+  selectedPreviewImage: {
+    width: '100%',
+    height: 240,
+    borderRadius: radius.lg,
+    backgroundColor: colors.gray100,
+  },
+  notificationsList: {
+    gap: 0,
+  },
+  notificationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  notificationText: {
+    ...typography.body,
+  },
+  notificationTime: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+  notificationThumb: {
+    width: 46,
+    height: 46,
+    borderRadius: radius.sm,
+    backgroundColor: colors.gray100,
+  },
+  findHeader: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    gap: spacing.md,
+  },
+  findTitle: {
+    ...typography.h1,
+    color: colors.text,
+  },
+  findSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
+  findButtonRowWrap: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  findButtonRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  findTabButton: {
+    flex: 1,
+    borderColor: colors.gray900,
+  },
+  findTabButtonActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.white,
+  },
+  findPostButton: {
+    flex: 1,
+  },
+  findSection: {
+    paddingVertical: spacing.lg,
+    gap: spacing.md,
+  },
+  filterRow: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  cardStack: {
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  dialogChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  dialogStack: {
+    gap: spacing.sm,
+  },
+  findCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  findUserRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  findUserMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  findUserName: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  findUserTime: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  petMetaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  petMetaTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  petMetaDivider: {
+    color: colors.textSoft,
+  },
+  petMetaSub: {
+    color: colors.textMuted,
+    fontWeight: '400',
+  },
+  findDetailList: {
+    gap: spacing.sm,
+  },
+  findDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flexWrap: 'wrap',
+  },
+  findDetailText: {
+    ...typography.body,
+    color: colors.gray700,
+  },
+  findMessage: {
+    ...typography.body,
+    color: colors.gray700,
+  },
+  findActionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  formScreen: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  formCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  formTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  fieldTitle: {
+    ...typography.captionStrong,
+    color: colors.gray700,
+  },
+  formTwoCol: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  daysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  uploadCard: {
+    minHeight: 108,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderStyle: 'dashed',
+    borderWidth: 2,
+    borderColor: colors.gray300,
+    backgroundColor: colors.surfaceMuted,
+    gap: spacing.sm,
+  },
+  uploadPreviewImage: {
+    width: '100%',
+    height: 140,
+    borderRadius: radius.lg,
+  },
+  uploadText: {
+    ...typography.body,
+    color: colors.gray600,
+  },
+  warningCard: {
+    backgroundColor: colors.warningSoft,
+    borderColor: '#FCD34D',
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  warningText: {
+    ...typography.caption,
+    color: '#92400E',
+    flex: 1,
+  },
+  formActionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  modalDialogTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  modalDialogSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+  galleryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  galleryTile: {
+    width: '47%',
+    aspectRatio: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.gray100,
+  },
+  galleryImage: {
+    width: '100%',
+    height: '100%',
+  },
+  modalOptionButton: {
+    minHeight: 56,
+  },
+  activityCard: {
+    overflow: 'hidden',
+  },
+  activityImage: {
+    width: '100%',
+    height: 160,
+    backgroundColor: colors.gray100,
+  },
+  activityBody: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  activityTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  activityOrganizerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  activityOrganizerText: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  activityParticipantsCard: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  activityParticipantsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  activityParticipantsText: {
+    ...typography.captionStrong,
+    color: colors.text,
+  },
+  participantDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  participantDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.white,
+    backgroundColor: colors.gray300,
+    marginLeft: -6,
+  },
+  participantOverflow: {
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  participantOverflowText: {
+    fontSize: 10,
+    lineHeight: 12,
+    color: colors.white,
+    fontWeight: '700',
+  },
+  mapTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  mapCanvas: {
+    height: 280,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    borderRadius: radius.xl,
+    backgroundColor: colors.gray100,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mapBackdropCopy: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  mapCanvasTitle: {
+    ...typography.bodyStrong,
+    color: colors.gray600,
+  },
+  mapCanvasSubtitle: {
+    ...typography.caption,
+    color: colors.textSoft,
+  },
+  mapMarker: {
+    position: 'absolute',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationsSection: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
+    gap: spacing.md,
+  },
+  locationTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  formSectionTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  locationCard: {
+    padding: spacing.lg,
+  },
+  locationCardInner: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  locationIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  locationName: {
+    ...typography.bodyStrong,
+    color: colors.text,
+    flex: 1,
+  },
+  locationRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 6,
+  },
+  locationRating: {
+    ...typography.captionStrong,
+    color: colors.text,
+  },
+  locationReviews: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  locationDescription: {
+    ...typography.body,
+    color: colors.gray600,
+    marginTop: 8,
+  },
+  locationFacilityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  mapPreview: {
+    minHeight: 132,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.gray300,
+    gap: 4,
+    backgroundColor: colors.surfaceMuted,
+  },
+  mapPreviewText: {
+    ...typography.captionStrong,
+    color: colors.gray600,
+  },
+  mapPreviewSubtext: {
+    ...typography.caption,
+    color: colors.textSoft,
+  },
+  selectedMarkerHeader: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    alignItems: 'center',
+  },
+});

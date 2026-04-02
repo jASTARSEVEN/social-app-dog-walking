@@ -1,0 +1,953 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  ArrowLeft,
+  AtSign,
+  Dog,
+  Footprints,
+  Lock,
+  Mail,
+  MapPin,
+  Star,
+  User,
+  Users,
+} from 'lucide-react-native';
+import { currentUser, mockPosts } from '../data';
+import { colors, radius, shadows, spacing, typography } from '../theme';
+import { UserProfile } from '../types';
+import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
+
+type AuthError = string | null;
+
+export function LaunchSplashScreen() {
+  return (
+    <View style={styles.launchScreen}>
+      <LinearGradient
+        colors={['#F6F9FF', '#EAF0FF', '#FFFFFF']}
+        style={styles.launchGradient}
+      >
+        <View style={styles.launchGlowTop} />
+        <View style={styles.launchGlowBottom} />
+
+        <View style={styles.launchCenter}>
+          <View style={styles.launchIconWrap}>
+            <Dog size={34} color={colors.primary} />
+          </View>
+
+          <Text style={styles.launchTitle}>Pawchio</Text>
+          <Text style={styles.launchSubtitle}>
+            Walks, buddies, and pet moments coming right up.
+          </Text>
+
+          <View style={styles.launchDots}>
+            <View style={[styles.launchDot, styles.launchDotPrimary]} />
+            <View style={[styles.launchDot, styles.launchDotSecondary]} />
+            <View style={[styles.launchDot, styles.launchDotTertiary]} />
+          </View>
+        </View>
+      </LinearGradient>
+    </View>
+  );
+}
+
+export function SplashScreen({
+  onLogin,
+  onSignup,
+}: {
+  onLogin: () => void;
+  onSignup: () => void;
+}) {
+  const spotlightPosts = useMemo(() => mockPosts.slice(0, 3), []);
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.splashContent}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.splashCanvas}>
+        <View style={styles.splashOrbTop} />
+        <View style={styles.splashOrbBottom} />
+
+        <View style={styles.brandLockup}>
+          <View style={styles.brandBadge}>
+            <Dog size={20} color={colors.primary} />
+            <Text style={styles.brandBadgeText}>Pawchio</Text>
+          </View>
+          <Text style={styles.splashTitle}>Every walk, post, and pet moment in one place.</Text>
+          <Text style={styles.splashSubtitle}>
+            Share your feed, track adventures, find nearby buddies, and discover pet-friendly places with the same warm, polished Pawchio vibe.
+          </Text>
+        </View>
+
+        <View style={styles.featurePills}>
+          <Badge label="Track every walk" variant="outline" />
+          <Badge label="Find buddy meetups" variant="outline" />
+          <Badge label="Pet-friendly map" variant="outline" />
+        </View>
+
+        <View style={styles.collage}>
+          <View style={[styles.collageCard, styles.collageCardPrimary]}>
+            <Image source={{ uri: spotlightPosts[0].image }} style={styles.collageImageLarge} resizeMode="cover" />
+            <LinearGradient
+              colors={['transparent', 'rgba(15, 23, 42, 0.75)']}
+              style={styles.collageOverlay}
+            />
+            <View style={styles.collageCopy}>
+              <Text style={styles.collageEyebrow}>Daily feed</Text>
+              <Text style={styles.collageTitle}>Photo-first moments with your pet</Text>
+            </View>
+          </View>
+
+          <View style={styles.collageSecondaryRow}>
+            <Card style={[styles.collageInfoCard, { backgroundColor: colors.primary }]}>
+              <View style={styles.collageInfoBadge}>
+                <Footprints size={14} color={colors.white} />
+                <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
+              </View>
+              <View style={styles.collageInfoMetricRow}>
+                <Text style={styles.collageInfoTitle}>18.4</Text>
+                <Text style={styles.collageInfoUnit}>km</Text>
+              </View>
+              <Text style={styles.collageInfoSubtitle}>
+                This week with your walking streak alive.
+              </Text>
+            </Card>
+
+            <Card style={styles.collageMiniCard}>
+              <Image source={{ uri: spotlightPosts[1].image }} style={styles.collageImageSmall} resizeMode="cover" />
+              <Text style={styles.collageMiniTitle}>Nearby pet friends</Text>
+            </Card>
+          </View>
+
+          <Card style={styles.collageStatsCard}>
+            <View style={styles.collageStatRow}>
+              <FeaturePoint icon={<Users size={16} color={colors.primary} />} label="Buddy searches" />
+              <FeaturePoint icon={<MapPin size={16} color={colors.primary} />} label="Local places" />
+              <FeaturePoint icon={<Star size={16} color={colors.primary} />} label="Curated activity" />
+            </View>
+          </Card>
+        </View>
+
+        <View style={styles.splashActionStack}>
+          <AppButton label="Create your account" size="lg" fullWidth onPress={onSignup} />
+          <AppButton label="I already have an account" variant="outline" size="lg" fullWidth onPress={onLogin} />
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+export function LoginScreen({
+  onBack,
+  onLoginSuccess,
+  onShowSignup,
+}: {
+  onBack: () => void;
+  onLoginSuccess: (options: { rememberMe: boolean }) => void;
+  onShowSignup: () => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
+  const [error, setError] = useState<AuthError>(null);
+
+  const handleSubmit = () => {
+    const nextError = validateLogin(email, password);
+    if (nextError) {
+      setError(nextError);
+      return;
+    }
+
+    setError(null);
+    onLoginSuccess({ rememberMe });
+  };
+
+  return (
+    <AuthFormLayout
+      onBack={onBack}
+      title="Welcome back to Pawchio"
+      subtitle="Log in to jump back into your feed, walking stats, and nearby pet community."
+      accentTitle="Login"
+      accentSubtitle="Pick up where you left off"
+    >
+      <Card style={styles.formCard}>
+        <View style={styles.formHeaderBlock}>
+          <Text style={styles.formHeroTitle}>Log In</Text>
+          <Text style={styles.formHeroSubtitle}>
+            Use any valid email and a password with at least 6 characters in this prototype flow.
+          </Text>
+        </View>
+
+        {error ? <AuthErrorCard message={error} /> : null}
+
+        <InputField
+          label="Email"
+          value={email}
+          onChangeText={(value) => {
+            setEmail(value);
+            if (error) setError(null);
+          }}
+          placeholder="you@example.com"
+          icon={<Mail size={16} color={colors.textSoft} />}
+          keyboardType="email-address"
+          autoCapitalize="none"
+        />
+
+        <InputField
+          label="Password"
+          value={password}
+          onChangeText={(value) => {
+            setPassword(value);
+            if (error) setError(null);
+          }}
+          placeholder="Enter your password"
+          icon={<Lock size={16} color={colors.textSoft} />}
+          secureTextEntry
+          autoCapitalize="none"
+        />
+
+        <ToggleRow
+          title="Keep me signed in"
+          description={rememberMe ? 'Pawchio will remember this session on this device.' : 'You will start from the splash page next time.'}
+          value={rememberMe}
+          onValueChange={setRememberMe}
+        />
+
+        <AppButton label="Log In" size="lg" fullWidth onPress={handleSubmit} />
+
+        <View style={styles.formFooter}>
+          <Text style={styles.formFooterText}>New to Pawchio?</Text>
+          <Pressable onPress={onShowSignup} style={({ pressed }) => [pressed && { opacity: 0.72 }]}>
+            <Text style={styles.formFooterLink}>Create an account</Text>
+          </Pressable>
+        </View>
+      </Card>
+    </AuthFormLayout>
+  );
+}
+
+export function SignupScreen({
+  onBack,
+  onSignupSuccess,
+  onShowLogin,
+}: {
+  onBack: () => void;
+  onSignupSuccess: (profile: UserProfile) => void;
+  onShowLogin: () => void;
+}) {
+  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [agreeToCommunity, setAgreeToCommunity] = useState(true);
+  const [error, setError] = useState<AuthError>(null);
+
+  const handleSubmit = () => {
+    const nextError = validateSignup(
+      fullName,
+      username,
+      email,
+      password,
+      confirmPassword,
+      agreeToCommunity,
+    );
+
+    if (nextError) {
+      setError(nextError);
+      return;
+    }
+
+    const nextProfile: UserProfile = {
+      ...currentUser,
+      username: username.trim(),
+      bio: `🐾 ${fullName.trim()} just joined Pawchio | Ready for walks, photos, and new pet friends`,
+      posts: 0,
+      followers: 0,
+      following: 0,
+      pets: [],
+    };
+
+    setError(null);
+    onSignupSuccess(nextProfile);
+  };
+
+  return (
+    <AuthFormLayout
+      onBack={onBack}
+      title="Create your Pawchio profile"
+      subtitle="Set up your account and step into the same playful, community-first experience across feed, walks, and local discovery."
+      accentTitle="Sign Up"
+      accentSubtitle="Join the pet community"
+    >
+      <Card style={styles.formCard}>
+        <View style={styles.formHeaderBlock}>
+          <Text style={styles.formHeroTitle}>Create Account</Text>
+          <Text style={styles.formHeroSubtitle}>
+            Build your profile in a few quick steps. You can refine pets, bio, and details once you’re inside.
+          </Text>
+        </View>
+
+        {error ? <AuthErrorCard message={error} /> : null}
+
+        <InputField
+          label="Full Name"
+          value={fullName}
+          onChangeText={(value) => {
+            setFullName(value);
+            if (error) setError(null);
+          }}
+          placeholder="Taylor Pawson"
+          icon={<User size={16} color={colors.textSoft} />}
+          autoCapitalize="words"
+        />
+
+        <InputField
+          label="Username"
+          value={username}
+          onChangeText={(value) => {
+            setUsername(value);
+            if (error) setError(null);
+          }}
+          placeholder="tailor_and_buddy"
+          icon={<AtSign size={16} color={colors.textSoft} />}
+          autoCapitalize="none"
+        />
+
+        <InputField
+          label="Email"
+          value={email}
+          onChangeText={(value) => {
+            setEmail(value);
+            if (error) setError(null);
+          }}
+          placeholder="you@example.com"
+          icon={<Mail size={16} color={colors.textSoft} />}
+          keyboardType="email-address"
+          autoCapitalize="none"
+        />
+
+        <InputField
+          label="Password"
+          value={password}
+          onChangeText={(value) => {
+            setPassword(value);
+            if (error) setError(null);
+          }}
+          placeholder="Create a strong password"
+          icon={<Lock size={16} color={colors.textSoft} />}
+          secureTextEntry
+          autoCapitalize="none"
+        />
+
+        <InputField
+          label="Confirm Password"
+          value={confirmPassword}
+          onChangeText={(value) => {
+            setConfirmPassword(value);
+            if (error) setError(null);
+          }}
+          placeholder="Re-enter your password"
+          icon={<Lock size={16} color={colors.textSoft} />}
+          secureTextEntry
+          autoCapitalize="none"
+        />
+
+        <ToggleRow
+          title="Community-ready profile"
+          description={agreeToCommunity ? 'You agree to join respectfully and keep meetups safe.' : 'You need to agree before entering the app.'}
+          value={agreeToCommunity}
+          onValueChange={setAgreeToCommunity}
+        />
+
+        <AppButton label="Create Account" size="lg" fullWidth onPress={handleSubmit} />
+
+        <View style={styles.formFooter}>
+          <Text style={styles.formFooterText}>Already have an account?</Text>
+          <Pressable onPress={onShowLogin} style={({ pressed }) => [pressed && { opacity: 0.72 }]}>
+            <Text style={styles.formFooterLink}>Log in instead</Text>
+          </Pressable>
+        </View>
+      </Card>
+    </AuthFormLayout>
+  );
+}
+
+function AuthFormLayout({
+  onBack,
+  title,
+  subtitle,
+  accentTitle,
+  accentSubtitle,
+  children,
+}: {
+  onBack: () => void;
+  title: string;
+  subtitle: string;
+  accentTitle: string;
+  accentSubtitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.authContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.authHero}>
+          <View style={styles.authBackRow}>
+            <AppButton
+              variant="ghost"
+              size="icon"
+              icon={<ArrowLeft size={20} color={colors.text} />}
+              onPress={onBack}
+            />
+          </View>
+
+          <View style={styles.authBadge}>
+            <Dog size={18} color={colors.primary} />
+            <Text style={styles.authBadgeText}>{accentTitle}</Text>
+          </View>
+          <Text style={styles.authTitle}>{title}</Text>
+          <Text style={styles.authSubtitle}>{subtitle}</Text>
+
+          <Card style={styles.authAccentCard}>
+            <LinearGradient
+              colors={['#3457D5', '#5B7FE8']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.authAccentGradient}
+            >
+              <View style={styles.authAccentBlobTop} />
+              <View style={styles.authAccentBlobBottom} />
+              <Text style={styles.authAccentTitle}>{accentTitle}</Text>
+              <Text style={styles.authAccentSubtitle}>{accentSubtitle}</Text>
+              <View style={styles.authAccentStats}>
+                <MiniStat icon={<Footprints size={14} color={colors.white} />} text="Walk tracking" />
+                <MiniStat icon={<Users size={14} color={colors.white} />} text="Buddy matching" />
+                <MiniStat icon={<MapPin size={14} color={colors.white} />} text="Local map" />
+              </View>
+            </LinearGradient>
+          </Card>
+        </View>
+
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+function FeaturePoint({
+  icon,
+  label,
+}: {
+  icon: React.ReactNode;
+  label: string;
+}) {
+  return (
+    <View style={styles.featurePoint}>
+      <View style={styles.featurePointIcon}>{icon}</View>
+      <Text style={styles.featurePointLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function MiniStat({
+  icon,
+  text,
+}: {
+  icon: React.ReactNode;
+  text: string;
+}) {
+  return (
+    <View style={styles.miniStat}>
+      {icon}
+      <Text style={styles.miniStatText}>{text}</Text>
+    </View>
+  );
+}
+
+function AuthErrorCard({ message }: { message: string }) {
+  return (
+    <View style={styles.errorCard}>
+      <Text style={styles.errorTitle}>Please check a few details</Text>
+      <Text style={styles.errorMessage}>{message}</Text>
+    </View>
+  );
+}
+
+function validateLogin(email: string, password: string): AuthError {
+  if (!email.trim() || !password.trim()) {
+    return 'Email and password are both required.';
+  }
+  if (!/\S+@\S+\.\S+/.test(email.trim())) {
+    return 'Enter a valid email address.';
+  }
+  if (password.trim().length < 6) {
+    return 'Password should be at least 6 characters.';
+  }
+  return null;
+}
+
+function validateSignup(
+  fullName: string,
+  username: string,
+  email: string,
+  password: string,
+  confirmPassword: string,
+  agreeToCommunity: boolean,
+): AuthError {
+  if (!fullName.trim()) {
+    return 'Full name is required.';
+  }
+  if (!username.trim()) {
+    return 'Choose a username for your profile.';
+  }
+  if (!/\S+@\S+\.\S+/.test(email.trim())) {
+    return 'Enter a valid email address.';
+  }
+  if (password.trim().length < 8) {
+    return 'Create a password with at least 8 characters.';
+  }
+  if (password !== confirmPassword) {
+    return 'Passwords do not match yet.';
+  }
+  if (!agreeToCommunity) {
+    return 'You need to agree to the community-ready profile toggle before continuing.';
+  }
+  return null;
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  launchScreen: {
+    flex: 1,
+  },
+  launchGradient: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xxl,
+  },
+  launchGlowTop: {
+    position: 'absolute',
+    top: 80,
+    right: -10,
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: 'rgba(52, 87, 213, 0.11)',
+  },
+  launchGlowBottom: {
+    position: 'absolute',
+    bottom: 110,
+    left: -30,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: 'rgba(34, 197, 94, 0.08)',
+  },
+  launchCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  launchIconWrap: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    marginBottom: spacing.lg,
+    ...shadows.card,
+  },
+  launchTitle: {
+    fontSize: 36,
+    lineHeight: 42,
+    fontWeight: '700',
+    color: colors.primary,
+    marginBottom: spacing.sm,
+  },
+  launchSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: 'center',
+    maxWidth: 260,
+  },
+  launchDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xxl,
+  },
+  launchDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  launchDotPrimary: {
+    backgroundColor: colors.primary,
+    opacity: 1,
+  },
+  launchDotSecondary: {
+    backgroundColor: colors.primary,
+    opacity: 0.45,
+  },
+  launchDotTertiary: {
+    backgroundColor: colors.primary,
+    opacity: 0.2,
+  },
+  splashContent: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xxl,
+  },
+  splashCanvas: {
+    gap: spacing.lg,
+    position: 'relative',
+  },
+  splashOrbTop: {
+    position: 'absolute',
+    top: -30,
+    right: -10,
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    backgroundColor: 'rgba(52, 87, 213, 0.10)',
+  },
+  splashOrbBottom: {
+    position: 'absolute',
+    left: -40,
+    top: 180,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: 'rgba(34, 197, 94, 0.08)',
+  },
+  brandLockup: {
+    paddingTop: spacing.md,
+    gap: spacing.md,
+  },
+  brandBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    ...shadows.card,
+  },
+  brandBadgeText: {
+    ...typography.bodyStrong,
+    color: colors.primary,
+  },
+  splashTitle: {
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '700',
+    color: colors.text,
+    maxWidth: 360,
+  },
+  splashSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+    maxWidth: 360,
+  },
+  featurePills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  collage: {
+    gap: spacing.md,
+  },
+  collageCard: {
+    overflow: 'hidden',
+    borderWidth: 0,
+  },
+  collageCardPrimary: {
+    height: 260,
+    borderRadius: radius.xl,
+    backgroundColor: colors.gray200,
+  },
+  collageImageLarge: {
+    width: '100%',
+    height: '100%',
+  },
+  collageOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 120,
+  },
+  collageCopy: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    bottom: spacing.lg,
+  },
+  collageEyebrow: {
+    ...typography.captionStrong,
+    color: 'rgba(255,255,255,0.82)',
+    marginBottom: 4,
+  },
+  collageTitle: {
+    ...typography.h2,
+    color: colors.white,
+  },
+  collageSecondaryRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  collageInfoCard: {
+    flex: 1,
+    borderWidth: 0,
+    overflow: 'hidden',
+    padding: spacing.md,
+  },
+  collageInfoBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    marginBottom: spacing.md,
+  },
+  collageInfoBadgeText: {
+    ...typography.captionStrong,
+    color: colors.white,
+  },
+  collageInfoMetricRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    marginBottom: 6,
+  },
+  collageInfoTitle: {
+    fontSize: 34,
+    lineHeight: 38,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  collageInfoUnit: {
+    ...typography.bodyStrong,
+    color: 'rgba(255,255,255,0.9)',
+    marginBottom: 5,
+  },
+  collageInfoSubtitle: {
+    ...typography.body,
+    color: 'rgba(255,255,255,0.84)',
+    maxWidth: 160,
+  },
+  collageMiniCard: {
+    width: 130,
+    padding: spacing.sm,
+    gap: spacing.sm,
+  },
+  collageImageSmall: {
+    width: '100%',
+    height: 90,
+    borderRadius: radius.md,
+    backgroundColor: colors.gray100,
+  },
+  collageMiniTitle: {
+    ...typography.captionStrong,
+    color: colors.text,
+  },
+  collageStatsCard: {
+    padding: spacing.md,
+  },
+  collageStatRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  featurePoint: {
+    flex: 1,
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
+  featurePointIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featurePointLabel: {
+    ...typography.captionStrong,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  splashActionStack: {
+    gap: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  authContent: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xxl,
+    gap: spacing.lg,
+  },
+  authHero: {
+    gap: spacing.md,
+  },
+  authBackRow: {
+    marginLeft: -6,
+  },
+  authBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  authBadgeText: {
+    ...typography.bodyStrong,
+    color: colors.primary,
+  },
+  authTitle: {
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  authSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
+  authAccentCard: {
+    overflow: 'hidden',
+    borderWidth: 0,
+  },
+  authAccentGradient: {
+    padding: spacing.lg,
+  },
+  authAccentBlobTop: {
+    position: 'absolute',
+    top: -28,
+    right: -12,
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  authAccentBlobBottom: {
+    position: 'absolute',
+    left: -24,
+    bottom: -30,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  authAccentTitle: {
+    ...typography.h2,
+    color: colors.white,
+    marginBottom: 4,
+  },
+  authAccentSubtitle: {
+    ...typography.body,
+    color: 'rgba(255,255,255,0.85)',
+    marginBottom: spacing.lg,
+    maxWidth: 260,
+  },
+  authAccentStats: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  miniStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  miniStatText: {
+    ...typography.captionStrong,
+    color: colors.white,
+  },
+  formCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    marginBottom: spacing.xxl,
+  },
+  formHeaderBlock: {
+    gap: 4,
+  },
+  formHeroTitle: {
+    ...typography.h2,
+    color: colors.text,
+  },
+  formHeroSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
+  errorCard: {
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    backgroundColor: '#FEF2F2',
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: 4,
+  },
+  errorTitle: {
+    ...typography.bodyStrong,
+    color: colors.danger,
+  },
+  errorMessage: {
+    ...typography.body,
+    color: '#991B1B',
+  },
+  formFooter: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: spacing.sm,
+  },
+  formFooterText: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
+  formFooterLink: {
+    ...typography.bodyStrong,
+    color: colors.primary,
+  },
+});
