@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { showAppNotice } from './actions';
 import { currentUser, getProfileData, mockPosts } from './data';
 import { publicUserRowToProfile, type PublicUserRow } from './lib/authProfile';
+import { insertPostToSupabase } from './lib/posts';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
 import { colors } from './theme';
@@ -210,19 +212,46 @@ export default function PawchioApp() {
     setViewingProfile({ username, avatar });
   };
 
-  const handleCreatePost = ({
+  const handleCreatePost = async ({
     caption,
     image,
   }: {
     caption: string;
     image?: string;
-  }) => {
+  }): Promise<boolean> => {
+    const resolvedImage =
+      image ?? userProfile.pets[0]?.image ?? userProfile.avatar;
+    const petName = userProfile.pets[0]?.name || 'Buddy';
+
+    let postId = `post-${Date.now()}`;
+
+    if (isSupabaseConfigured) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (session?.user) {
+        const result = await insertPostToSupabase({
+          caption,
+          image: resolvedImage,
+          petName,
+        });
+
+        if (!result.ok) {
+          showAppNotice('Could not post', result.message);
+          return false;
+        }
+
+        postId = result.id;
+      }
+    }
+
     const nextPost: Post = {
-      id: `post-${Date.now()}`,
+      id: postId,
       username: userProfile.username,
       userAvatar: userProfile.avatar,
-      petName: userProfile.pets[0]?.name || 'Buddy',
-      image: image || userProfile.pets[0]?.image || userProfile.avatar,
+      petName,
+      image: resolvedImage,
       caption,
       likes: 0,
       comments: 0,
@@ -236,6 +265,7 @@ export default function PawchioApp() {
     }));
     setActiveTab('home');
     setShowCreateModal(false);
+    return true;
   };
 
   const clearStoredSession = async () => {
@@ -271,11 +301,15 @@ export default function PawchioApp() {
   };
 
   const handleShareWalkToFeed = (summary: string) => {
-    handleCreatePost({
-      caption: summary,
-      image: userProfile.pets[0]?.image || userProfile.avatar,
-    });
-    setShowWalkingTracker(false);
+    void (async () => {
+      const ok = await handleCreatePost({
+        caption: summary,
+        image: userProfile.pets[0]?.image || userProfile.avatar,
+      });
+      if (ok) {
+        setShowWalkingTracker(false);
+      }
+    })();
   };
 
   const mediaOptions = useMemo(

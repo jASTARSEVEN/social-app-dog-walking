@@ -452,7 +452,9 @@ export function CreatePostModal({
 }: {
   visible: boolean;
   onClose: () => void;
-  onCreatePost: (post: { caption: string; image?: string }) => void;
+  onCreatePost: (
+    post: { caption: string; image?: string },
+  ) => boolean | Promise<boolean>;
   username: string;
   userAvatar: string;
   mediaOptions: string[];
@@ -468,7 +470,7 @@ export function CreatePostModal({
     onClose();
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     const nextCaption = caption.trim();
     if (!nextCaption && !selectedImage) {
       showAppNotice(
@@ -478,13 +480,20 @@ export function CreatePostModal({
       return;
     }
 
-    onCreatePost({
-      caption:
-        nextCaption || `${username} shared a fresh new pet moment on Pawchio.`,
-      image: selectedImage,
-    });
-    setCaption('');
-    setSelectedImage(undefined);
+    const captionValue =
+      nextCaption || `${username} shared a fresh new pet moment on Pawchio.`;
+
+    const ok = await Promise.resolve(
+      onCreatePost({
+        caption: captionValue,
+        image: selectedImage,
+      }),
+    );
+
+    if (ok) {
+      setCaption('');
+      setSelectedImage(undefined);
+    }
   };
 
   return (
