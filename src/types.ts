@@ -24,6 +24,8 @@ export interface Pet {
 export interface Post {
   id: string;
   username: string;
+  /** Supabase `auth.users` id of the author; used to block liking your own post. */
+  authorUserId?: string;
   userAvatar: string;
   petName: string;
   image: string;

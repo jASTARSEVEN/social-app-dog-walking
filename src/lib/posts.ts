@@ -1,5 +1,12 @@
 import type { Post } from '../types';
-import { supabase } from './supabase';
+import { isSupabaseConfigured, supabase } from './supabase';
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPersistedPostId(id: string): boolean {
+  return UUID_RE.test(id);
+}
 
 export type CreatePostPayload = {
   caption: string;
@@ -47,6 +54,7 @@ type PostAuthorJoin = { username: string; avatar: string } | null;
 
 type PostRowWithAuthor = {
   id: string;
+  user_id: string;
   caption: string;
   image_url: string;
   pet_name: string;
@@ -93,6 +101,7 @@ function mapPostRowToPost(row: PostRowWithAuthor): Post {
   return {
     id: row.id,
     username,
+    authorUserId: row.user_id,
     userAvatar: avatar,
     petName: row.pet_name || 'Pet',
     image: row.image_url,
@@ -121,6 +130,7 @@ export async function fetchPostsFromSupabase(): Promise<FetchPostsResult> {
     .select(
       `
       id,
+      user_id,
       caption,
       image_url,
       pet_name,
@@ -141,4 +151,44 @@ export async function fetchPostsFromSupabase(): Promise<FetchPostsResult> {
 
   const rows = (data ?? []) as PostRowWithAuthor[];
   return { ok: true, posts: rows.map(mapPostRowToPost) };
+}
+
+export type AdjustPostLikesResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+export async function adjustPostLikesInSupabase(
+  postId: string,
+  delta: -1 | 1,
+  authorUserId?: string,
+): Promise<AdjustPostLikesResult> {
+  if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
+    return { ok: true };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return { ok: false, message: 'Sign in to like posts.' };
+  }
+
+  if (authorUserId && session.user.id === authorUserId) {
+    return { ok: false, message: 'You cannot like your own post.' };
+  }
+
+  const { error } = await supabase.rpc('adjust_post_likes', {
+    target_id: postId,
+    delta,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not update likes.',
+    };
+  }
+
+  return { ok: true };
 }

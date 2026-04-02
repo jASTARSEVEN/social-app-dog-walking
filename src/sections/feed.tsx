@@ -26,6 +26,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
+import { adjustPostLikesInSupabase } from '../lib/posts';
 import { Post } from '../types';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
 import {
@@ -41,12 +42,17 @@ import {
 
 export function HomeFeed({
   posts,
+  viewerAuthUserId,
+  viewerUsername,
   onAvatarPress,
   onExpandWalking,
   onOpenSearch,
   onOpenNotifications,
 }: {
   posts: Post[];
+  /** Supabase auth user id when signed in; used to block liking your own posts. */
+  viewerAuthUserId?: string | null;
+  viewerUsername: string;
   onAvatarPress: (username: string, avatar: string) => void;
   onExpandWalking: () => void;
   onOpenSearch: () => void;
@@ -115,6 +121,8 @@ export function HomeFeed({
           <PostCard
             key={post.id}
             post={post}
+            viewerAuthUserId={viewerAuthUserId}
+            viewerUsername={viewerUsername}
             onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
           />
         ))}
@@ -123,11 +131,26 @@ export function HomeFeed({
   );
 }
 
+function isViewerPostAuthor(
+  post: Post,
+  viewerAuthUserId: string | null | undefined,
+  viewerUsername: string,
+): boolean {
+  if (post.authorUserId && viewerAuthUserId) {
+    return post.authorUserId === viewerAuthUserId;
+  }
+  return post.username === viewerUsername;
+}
+
 function PostCard({
   post,
+  viewerAuthUserId,
+  viewerUsername,
   onAvatarPress,
 }: {
   post: Post;
+  viewerAuthUserId?: string | null;
+  viewerUsername: string;
   onAvatarPress: () => void;
 }) {
   const [liked, setLiked] = useState(false);
@@ -150,9 +173,30 @@ function PostCard({
     },
   ]);
 
+  const isOwnPost = isViewerPostAuthor(post, viewerAuthUserId, viewerUsername);
+
   const handleLike = () => {
-    setLiked((current) => !current);
-    setLikeCount((current) => (liked ? current - 1 : current + 1));
+    if (isOwnPost) {
+      showAppNotice('Cannot like own post', 'You cannot like your own post.');
+      return;
+    }
+
+    const nextLiked = !liked;
+    const delta = nextLiked ? 1 : -1;
+    const previousLiked = liked;
+    const previousCount = likeCount;
+
+    setLiked(nextLiked);
+    setLikeCount((current) => current + delta);
+
+    void (async () => {
+      const result = await adjustPostLikesInSupabase(post.id, delta, post.authorUserId);
+      if (!result.ok) {
+        setLiked(previousLiked);
+        setLikeCount(previousCount);
+        showAppNotice('Could not update like', result.message);
+      }
+    })();
   };
 
   const handleCommentSubmit = () => {
@@ -214,6 +258,7 @@ function PostCard({
               <AppButton
                 variant="ghost"
                 size="icon"
+                disabled={isOwnPost}
                 icon={
                   <Heart
                     size={24}

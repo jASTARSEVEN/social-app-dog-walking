@@ -56,6 +56,7 @@ export default function PawchioApp() {
     avatar: string;
   } | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile>(currentUser);
+  const [supabaseAuthUserId, setSupabaseAuthUserId] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -187,6 +188,28 @@ export default function PawchioApp() {
 
   useEffect(() => {
     if (!isSupabaseConfigured || entryStage !== 'app') {
+      setSupabaseAuthUserId(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!cancelled) {
+        setSupabaseAuthUserId(session?.user?.id ?? null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entryStage]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || entryStage !== 'app') {
       return;
     }
 
@@ -249,6 +272,7 @@ export default function PawchioApp() {
     const petName = userProfile.pets[0]?.name || 'Buddy';
 
     let postId = `post-${Date.now()}`;
+    let newPostAuthorUserId: string | undefined;
 
     if (isSupabaseConfigured) {
       const {
@@ -256,6 +280,7 @@ export default function PawchioApp() {
       } = await supabase.auth.getSession();
 
       if (session?.user) {
+        newPostAuthorUserId = session.user.id;
         const result = await insertPostToSupabase({
           caption,
           image: resolvedImage,
@@ -274,6 +299,7 @@ export default function PawchioApp() {
     const nextPost: Post = {
       id: postId,
       username: userProfile.username,
+      ...(newPostAuthorUserId ? { authorUserId: newPostAuthorUserId } : {}),
       userAvatar: userProfile.avatar,
       petName,
       image: resolvedImage,
@@ -385,6 +411,8 @@ export default function PawchioApp() {
         return (
           <HomeFeed
             posts={feedPosts}
+            viewerAuthUserId={supabaseAuthUserId}
+            viewerUsername={userProfile.username}
             onAvatarPress={handleAvatarPress}
             onExpandWalking={() => setShowWalkingTracker(true)}
             onOpenSearch={() => setActiveTab('search')}
