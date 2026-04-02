@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Pawchio",
+    "slug": "pawchio",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.pawchio.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.pawchio.app",
+      "predictiveBackGestureEnabled": false
+    }
+  }
+}

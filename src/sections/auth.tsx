@@ -174,7 +174,7 @@ export function LoginScreen({
 
     if (!isSupabaseConfigured) {
       setError(
-        'Supabase is not configured. Add supabase_url and supabase_key to your .env file and restart Expo.',
+        'Supabase is not configured. Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to your .env file and restart Expo.',
       );
       return;
     }
@@ -328,7 +328,7 @@ export function SignupScreen({
 
     if (!isSupabaseConfigured) {
       setError(
-        'Supabase is not configured. Add supabase_url and supabase_key to your .env file and restart Expo.',
+        'Supabase is not configured. Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to your .env file and restart Expo.',
       );
       return;
     }
