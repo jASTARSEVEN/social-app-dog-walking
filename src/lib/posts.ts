@@ -1,3 +1,4 @@
+import type { Post } from '../types';
 import { supabase } from './supabase';
 
 export type CreatePostPayload = {
@@ -40,4 +41,104 @@ export async function insertPostToSupabase(
   }
 
   return { ok: true, id: data.id as string };
+}
+
+type PostAuthorJoin = { username: string; avatar: string } | null;
+
+type PostRowWithAuthor = {
+  id: string;
+  caption: string;
+  image_url: string;
+  pet_name: string;
+  likes: number;
+  comments: number;
+  created_at: string;
+  users: PostAuthorJoin | PostAuthorJoin[];
+};
+
+function formatRelativePostTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+
+  const sec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (sec < 45) return 'Just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `${day}d ago`;
+  const week = Math.floor(day / 7);
+  if (week < 5) return `${week}w ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+function authorFromPostRow(row: PostRowWithAuthor): { username: string; avatar: string } {
+  const raw = row.users;
+  if (!raw) {
+    return { username: 'user', avatar: '' };
+  }
+  const u = Array.isArray(raw) ? raw[0] : raw;
+  if (!u) {
+    return { username: 'user', avatar: '' };
+  }
+  return {
+    username: u.username || 'user',
+    avatar: u.avatar?.trim() ?? '',
+  };
+}
+
+function mapPostRowToPost(row: PostRowWithAuthor): Post {
+  const { username, avatar } = authorFromPostRow(row);
+  return {
+    id: row.id,
+    username,
+    userAvatar: avatar,
+    petName: row.pet_name || 'Pet',
+    image: row.image_url,
+    caption: row.caption,
+    likes: row.likes ?? 0,
+    comments: row.comments ?? 0,
+    timestamp: formatRelativePostTime(row.created_at),
+  };
+}
+
+export type FetchPostsResult =
+  | { ok: true; posts: Post[] }
+  | { ok: false; message: string };
+
+export async function fetchPostsFromSupabase(): Promise<FetchPostsResult> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return { ok: true, posts: [] };
+  }
+
+  const { data, error } = await supabase
+    .from('posts')
+    .select(
+      `
+      id,
+      caption,
+      image_url,
+      pet_name,
+      likes,
+      comments,
+      created_at,
+      users ( username, avatar )
+    `,
+    )
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not load the feed.',
+    };
+  }
+
+  const rows = (data ?? []) as PostRowWithAuthor[];
+  return { ok: true, posts: rows.map(mapPostRowToPost) };
 }

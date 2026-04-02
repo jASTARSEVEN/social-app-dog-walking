@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { showAppNotice } from './actions';
 import { currentUser, getProfileData, mockPosts } from './data';
 import { publicUserRowToProfile, type PublicUserRow } from './lib/authProfile';
-import { insertPostToSupabase } from './lib/posts';
+import { fetchPostsFromSupabase, insertPostToSupabase } from './lib/posts';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
 import { colors } from './theme';
@@ -44,7 +44,9 @@ export default function PawchioApp() {
   const [isPreparingEntry, setIsPreparingEntry] = useState(true);
   const [showLaunchSplash, setShowLaunchSplash] = useState(false);
   const [persistAuthSession, setPersistAuthSession] = useState(false);
-  const [feedPosts, setFeedPosts] = useState<Post[]>(mockPosts);
+  const [feedPosts, setFeedPosts] = useState<Post[]>(() =>
+    isSupabaseConfigured ? [] : mockPosts,
+  );
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showWalkingTracker, setShowWalkingTracker] = useState(false);
@@ -183,6 +185,29 @@ export default function PawchioApp() {
     );
   }, [entryStage, persistAuthSession, userProfile]);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured || entryStage !== 'app') {
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      const result = await fetchPostsFromSupabase();
+      if (cancelled) return;
+
+      if (result.ok) {
+        setFeedPosts(result.posts);
+      } else {
+        showAppNotice('Could not load feed', result.message);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entryStage]);
+
   const viewedUserProfile = useMemo(() => {
     if (!viewingProfile) return null;
     const profile = getProfileData(viewingProfile.username);
@@ -291,7 +316,7 @@ export default function PawchioApp() {
     void clearStoredSession();
     setPersistAuthSession(false);
     setEntryStage('login');
-    setFeedPosts(mockPosts);
+    setFeedPosts(isSupabaseConfigured ? [] : mockPosts);
     setActiveTab('home');
     setShowCreateModal(false);
     setShowWalkingTracker(false);
