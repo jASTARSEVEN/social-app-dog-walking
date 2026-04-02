@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -44,12 +44,18 @@ import {
 } from '../actions';
 import { colors, radius, spacing, typography } from '../theme';
 import {
+  fetchPublishedCommunityActivitiesFromSupabase,
+  insertCommunityActivityToSupabase,
+} from '../lib/activities';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
   ActivityItem,
   BuddyPost,
   MapMarker,
   MapMarkerType,
   NotificationItem,
   Post,
+  UserProfile,
 } from '../types';
 import {
   AppButton,
@@ -213,13 +219,39 @@ export function NotificationsTab({
   );
 }
 
-export function FindPage() {
+export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
   const [activeTab, setActiveTab] = useState<
     'buddies' | 'activities' | 'post-buddy' | 'post-event'
   >('buddies');
   const [showPostOptions, setShowPostOptions] = useState(false);
   const [buddyItems, setBuddyItems] = useState<BuddyPost[]>(buddyPosts);
-  const [activityItems, setActivityItems] = useState<ActivityItem[]>(activities);
+  const [activityItems, setActivityItems] = useState<ActivityItem[]>(() =>
+    isSupabaseConfigured ? [] : activities,
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      const result = await fetchPublishedCommunityActivitiesFromSupabase();
+      if (cancelled) return;
+
+      if (result.ok) {
+        setActivityItems(result.items);
+      } else {
+        showAppNotice('Could not load activities', result.message);
+        setActivityItems(activities);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <>
@@ -285,6 +317,7 @@ export function FindPage() {
         ) : null}
         {activeTab === 'post-event' ? (
           <PostActivityTab
+            viewerProfile={viewerProfile}
             onSaveDraft={(title) =>
               showAppNotice(
                 'Activity draft saved',
@@ -990,9 +1023,11 @@ function PostBuddySearchTab({
 }
 
 function PostActivityTab({
+  viewerProfile,
   onSaveDraft,
   onPublish,
 }: {
+  viewerProfile: UserProfile;
   onSaveDraft: (title: string) => void;
   onPublish: (activity: ActivityItem) => void;
 }) {
@@ -1024,7 +1059,45 @@ function PostActivityTab({
     setSelectedPreset(null);
   };
 
-  const handlePublish = () => {
+  const buildSupabasePayload = (status: 'draft' | 'published') => ({
+    status,
+    title: title.trim() || (status === 'draft' ? 'Draft activity' : ''),
+    activityType,
+    description: description.trim() || undefined,
+    activityDate: date.trim() || undefined,
+    activityTime: time.trim() || undefined,
+    locationText: location.trim(),
+    latitude: selectedPreset?.lat ?? null,
+    longitude: selectedPreset?.lng ?? null,
+    maxParticipants:
+      maxParticipants.trim() === ''
+        ? null
+        : Number.parseInt(maxParticipants, 10) > 0
+          ? Number.parseInt(maxParticipants, 10)
+          : null,
+    petRequirements: requirements,
+    imageUrl: selectedPhoto,
+    isPublic,
+  });
+
+  const handleSaveDraft = async () => {
+    if (isSupabaseConfigured) {
+      const result = await insertCommunityActivityToSupabase(buildSupabasePayload('draft'));
+      if (!result.ok) {
+        showAppNotice('Could not save draft', result.message);
+        return;
+      }
+      showAppNotice(
+        'Draft saved',
+        `${title.trim() || 'Your activity'} is stored in your account.`,
+      );
+      return;
+    }
+
+    onSaveDraft(title.trim());
+  };
+
+  const handlePublish = async () => {
     if (
       !title.trim() ||
       !description.trim() ||
@@ -1040,17 +1113,31 @@ function PostActivityTab({
       return;
     }
 
+    let nextId = `activity-${Date.now()}`;
+
+    if (isSupabaseConfigured) {
+      const result = await insertCommunityActivityToSupabase(buildSupabasePayload('published'));
+      if (!result.ok) {
+        showAppNotice('Could not publish activity', result.message);
+        return;
+      }
+      nextId = result.id;
+    }
+
+    const maxParsed = Number.parseInt(maxParticipants, 10);
+    const maxVal = Number.isFinite(maxParsed) && maxParsed > 0 ? maxParsed : 20;
+
     onPublish({
-      id: `activity-${Date.now()}`,
+      id: nextId,
       title: title.trim(),
       type: activityType.replace(/-/g, ' '),
-      organizer: currentUser.username,
-      organizerAvatar: currentUser.avatar,
+      organizer: viewerProfile.username,
+      organizerAvatar: viewerProfile.avatar,
       date: date.trim(),
       time: time.trim(),
       location: location.trim(),
       description: description.trim(),
-      maxParticipants: Number(maxParticipants) || 20,
+      maxParticipants: maxVal,
       currentParticipants: 1,
       petRequirement: requirements ? requirements.replace(/-/g, ' ') : 'All pets welcome',
       distance: selectedPreset ? 'Pinned just now' : 'New',
@@ -1192,13 +1279,13 @@ function PostActivityTab({
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
-            onPress={() => onSaveDraft(title.trim())}
+            onPress={() => void handleSaveDraft()}
           />
           <AppButton
             label="Publish Activity"
             fullWidth
             style={{ flex: 1 }}
-            onPress={handlePublish}
+            onPress={() => void handlePublish()}
           />
         </View>
       </Card>

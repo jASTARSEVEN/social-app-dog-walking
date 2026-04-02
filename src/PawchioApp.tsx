@@ -421,7 +421,7 @@ export default function PawchioApp() {
           />
         );
       case 'find':
-        return <FindPage />;
+        return <FindPage viewerProfile={userProfile} />;
       case 'map':
         return <PetFriendlyMap />;
       case 'search':
