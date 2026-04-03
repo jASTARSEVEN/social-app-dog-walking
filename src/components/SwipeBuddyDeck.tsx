@@ -109,7 +109,7 @@ export function SwipeBuddyDeck({
   return (
     <View style={styles.wrap}>
       <Text style={styles.hint}>
-        Swipe right to like · Mutual likes unlock messaging
+        Swipe right to like and open chat, or tap Chat on the buddy card
       </Text>
       <View style={styles.cardShell}>
         <Animated.View

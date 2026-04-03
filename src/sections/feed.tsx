@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import {
   Animated,
   Image,
@@ -57,6 +58,52 @@ import {
 } from '../ui';
 
 const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
+
+async function pickImageFromDevice() {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    showAppNotice(
+      'Photo access needed',
+      permission.canAskAgain
+        ? 'Allow Pawchio to access your photo library so you can upload pictures.'
+        : 'Enable photo library access in your device settings to upload pictures.',
+    );
+    return null;
+  }
+
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: 'images',
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.7,
+    base64: true,
+  });
+
+  if (result.canceled || !result.assets?.length) {
+    return null;
+  }
+
+  const asset = result.assets[0];
+  const mimeType =
+    asset.mimeType && asset.mimeType.startsWith('image/')
+      ? asset.mimeType
+      : 'image/jpeg';
+
+  if (asset.base64?.trim()) {
+    return `data:${mimeType};base64,${asset.base64}`;
+  }
+
+  const localUri = asset.uri?.trim();
+  if (!localUri) {
+    showAppNotice(
+      'Could not use image',
+      'The selected image did not include a usable file path.',
+    );
+    return null;
+  }
+
+  return localUri;
+}
 
 export function HomeFeed({
   posts,
@@ -920,6 +967,13 @@ export function CreatePostModal({
   const [selectedImage, setSelectedImage] = useState<string>();
   const [showGallery, setShowGallery] = useState(false);
 
+  const handlePickPhotoFromDevice = async () => {
+    const nextImage = await pickImageFromDevice();
+    if (!nextImage) return;
+    setSelectedImage(nextImage);
+    setShowGallery(false);
+  };
+
   const handleDismiss = () => {
     setCaption('');
     setSelectedImage(undefined);
@@ -1023,15 +1077,21 @@ export function CreatePostModal({
         onClose={() => setShowGallery(false)}
         presentation="center"
       >
-        <Text style={styles.dialogTitle}>Choose a photo</Text>
-        <Text style={styles.dialogSubtitle}>
-          Pick one of your current Pawchio visuals for this post.
-        </Text>
-        <ScrollView
-          style={{ maxHeight: 360 }}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.galleryGrid}
-        >
+      <Text style={styles.dialogTitle}>Choose a photo</Text>
+      <Text style={styles.dialogSubtitle}>
+        Pick one of your current Pawchio visuals for this post.
+      </Text>
+      <AppButton
+        label="Upload from device"
+        variant="outline"
+        fullWidth
+        onPress={() => void handlePickPhotoFromDevice()}
+      />
+      <ScrollView
+        style={{ maxHeight: 360 }}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.galleryGrid}
+      >
           {mediaOptions.length ? (
             mediaOptions.map((image) => (
               <Pressable

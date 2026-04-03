@@ -113,7 +113,7 @@ export function ScreenScrollView({
       style={[styles.screen, { backgroundColor }]}
       contentContainerStyle={[
         styles.screenContent,
-        { paddingBottom: layout.contentBottomInset },
+        { flexGrow: 1, paddingBottom: layout.contentBottomInset },
         contentContainerStyle,
       ]}
       stickyHeaderIndices={stickyHeaderIndices}
@@ -362,6 +362,7 @@ export function InputField({
   numberOfLines,
   icon,
   style,
+  shellStyle,
   inputStyle,
   keyboardType,
   secureTextEntry = false,
@@ -379,6 +380,7 @@ export function InputField({
   numberOfLines?: number;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  shellStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
   keyboardType?: KeyboardTypeOptions;
   secureTextEntry?: boolean;
@@ -395,6 +397,7 @@ export function InputField({
           styles.inputShell,
           multiline && styles.inputShellMultiline,
           errorText && styles.inputShellError,
+          shellStyle,
         ]}
       >
         {icon ? <View style={styles.fieldIcon}>{icon}</View> : null}
@@ -1009,6 +1012,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   screenContent: {
+    flexGrow: 1,
     minHeight: '100%',
   },
   stickySurface: {
