@@ -53,6 +53,7 @@ Notes:
 - `App.tsx`: root Expo entry
 - `src/PawchioApp.tsx`: app shell and screen flow
 - `src/sections`: feature screen groups
+- `src/constants`: static app configuration such as badges and achievement templates
+- `src/defaults.ts`: non-mock user/profile defaults and shared media helpers
 - `src/ui.tsx`: shared React Native UI primitives
-- `src/data`: mock data used by the current prototype
 - `src/theme.ts`: colors, spacing, radius, and layout tokens

@@ -12,6 +12,16 @@ const LOCATION_PLUGIN = [
   },
 ];
 
+const IMAGE_PICKER_PLUGIN = [
+  'expo-image-picker',
+  {
+    photosPermission:
+      'Pawchio uses your photos so you can update your profile and pet pictures.',
+    cameraPermission: false,
+    microphonePermission: false,
+  },
+];
+
 function firstDefined(...values) {
   return values.find(
     (value) => typeof value === 'string' && value.trim().length > 0,
@@ -58,7 +68,10 @@ module.exports = ({ config }) => {
   );
   const mapPluginConfig = buildMapPluginConfig(process.env);
   const plugins = replacePlugin(
-    replacePlugin(config.plugins ?? [], LOCATION_PLUGIN),
+    replacePlugin(
+      replacePlugin(config.plugins ?? [], LOCATION_PLUGIN),
+      IMAGE_PICKER_PLUGIN,
+    ),
     ['react-native-maps', mapPluginConfig],
   );
 

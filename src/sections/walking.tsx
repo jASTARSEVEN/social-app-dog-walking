@@ -16,10 +16,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { AppMap } from '../components/AppMap';
-import {
-  paceTrendData,
-  walkingAchievements,
-} from '../data';
+import { walkingAchievementTemplates } from '../constants/walking';
 import {
   appendNotification,
   appendWalkHistory,
@@ -217,7 +214,7 @@ export function EnhancedWalkingTracker({
 
     const avgPaceMinPerMile = lifetimeMiles > 0 ? analytics.lifetimeSeconds / (lifetimeMiles * 60) : null;
 
-    const computed = walkingAchievements.map((tpl) => {
+    const computed = walkingAchievementTemplates.map((tpl) => {
       if (tpl.id === 1) {
         return { ...tpl, unlocked: totalWalks >= 1 };
       }
@@ -254,6 +251,7 @@ export function EnhancedWalkingTracker({
   const weekDistanceChart = useMemo(() => computeWeekDistanceChart(walkHistory), [walkHistory]);
   const weekDurationChart = useMemo(() => computeWeekDurationChart(walkHistory), [walkHistory]);
   const monthDistanceChart = useMemo(() => computeLast4WeeksDistanceChart(walkHistory), [walkHistory]);
+  const monthPaceChart = useMemo(() => computeLast4WeeksPaceChart(walkHistory), [walkHistory]);
 
   useEffect(() => {
     if (!isTracking || isPaused) return;
@@ -508,6 +506,7 @@ export function EnhancedWalkingTracker({
                   route={currentRoute}
                   userLocation={currentLocation}
                   showsUserLocation={Boolean(currentLocation)}
+                  showZoomControls
                 />
                 <View style={styles.liveRouteCopy}>
                   <Text style={styles.liveRouteTitle}>Live GPS route</Text>
@@ -636,7 +635,7 @@ export function EnhancedWalkingTracker({
 
               <Card style={styles.analyticsCard}>
                 <Text style={styles.analyticsTitle}>Average Pace Trend (min/mile)</Text>
-                <MiniAreaChart data={paceTrendData} stroke="#8B5CF6" fillStart="#8B5CF6" />
+                <MiniAreaChart data={monthPaceChart} stroke="#8B5CF6" fillStart="#8B5CF6" />
               </Card>
             </View>
           )}
@@ -954,6 +953,32 @@ function computeLast4WeeksDistanceChart(walkHistory: WalkHistoryEntry[]) {
     }
 
     return { label, value: roundTo(miles, 2) };
+  });
+}
+
+function computeLast4WeeksPaceChart(walkHistory: WalkHistoryEntry[]) {
+  const labels = ['W1', 'W2', 'W3', 'W4'];
+  const startOfThisWeek = startOfLocalWeekMonday(new Date());
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  const start = new Date(startOfThisWeek.getTime() - 3 * WEEK_MS);
+
+  return labels.map((label, index) => {
+    const weekStart = new Date(start.getTime() + index * WEEK_MS);
+    const weekEnd = new Date(weekStart.getTime() + WEEK_MS);
+    let miles = 0;
+    let seconds = 0;
+
+    for (const entry of walkHistory) {
+      const endedAtMs = new Date(entry.endedAt).getTime();
+      if (Number.isNaN(endedAtMs)) continue;
+      if (endedAtMs >= weekStart.getTime() && endedAtMs < weekEnd.getTime()) {
+        miles += metersToMiles(entry.distanceMeters);
+        seconds += entry.durationSeconds;
+      }
+    }
+
+    const minutesPerMile = miles > 0 ? seconds / 60 / miles : 0;
+    return { label, value: roundTo(minutesPerMile, 1) };
   });
 }
 

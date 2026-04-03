@@ -1,0 +1,67 @@
+import type { Achievement } from '../types';
+
+export const walkingAchievementTemplates: Achievement[] = [
+  {
+    id: 1,
+    name: 'First Steps',
+    description: 'Complete your first walk',
+    icon: '👟',
+    unlocked: false,
+  },
+  {
+    id: 2,
+    name: 'Weekly Warrior',
+    description: 'Walk 7 days in a row',
+    icon: '🔥',
+    unlocked: false,
+    target: 7,
+  },
+  {
+    id: 3,
+    name: 'Marathon Pup',
+    description: 'Walk 26.2 total miles',
+    icon: '🏅',
+    unlocked: false,
+    target: 26.2,
+  },
+  {
+    id: 4,
+    name: 'Explorer',
+    description: 'Visit 10 unique locations',
+    icon: '🧭',
+    unlocked: false,
+    target: 10,
+  },
+  {
+    id: 5,
+    name: 'Consistency Champ',
+    description: 'Walk 50 miles in a month',
+    icon: '📈',
+    unlocked: false,
+    target: 50,
+  },
+  {
+    id: 6,
+    name: 'Speed Demon',
+    description: 'Maintain under 12 min/mile pace',
+    icon: '⚡',
+    unlocked: false,
+    target: 100,
+  },
+  {
+    id: 7,
+    name: 'Century Club',
+    description: 'Walk 100 total miles',
+    icon: '💯',
+    unlocked: false,
+    target: 100,
+  },
+  {
+    id: 8,
+    name: 'Social Butterfly',
+    description: 'Walk with 10 different buddies',
+    icon: '🦋',
+    unlocked: false,
+    target: 10,
+  },
+];

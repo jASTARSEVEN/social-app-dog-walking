@@ -30,6 +30,37 @@ export function publicUserRowToProfile(row: PublicUserRow): UserProfile {
   };
 }
 
+export async function fetchUserProfileByUsername(
+  username: string,
+): Promise<{ ok: true; profile: UserProfile } | { ok: false; message: string }> {
+  const trimmed = username.trim();
+  if (!trimmed) {
+    return { ok: false, message: 'Empty username.' };
+  }
+
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('username', trimmed)
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not load this profile.',
+    };
+  }
+
+  if (!data) {
+    return { ok: false, message: 'User not found.' };
+  }
+
+  return {
+    ok: true,
+    profile: publicUserRowToProfile(data as PublicUserRow),
+  };
+}
+
 export type UserTableStats = Pick<PublicUserRow, 'posts' | 'followers' | 'following'>;
 
 /** Loads `posts` / `followers` / `following` from `public.users` (requires authenticated session + RLS). */

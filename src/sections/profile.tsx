@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import { fetchUserStatsByUsername, persistUserProfileToSupabase } from '../lib/authProfile';
 import { loadWalkHistory } from '../localPersistence';
 import {
@@ -27,7 +28,8 @@ import {
 } from 'lucide-react-native';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { badgeProgress, mockPosts } from '../data';
+import { badgeProgress } from '../constants/profileBadges';
+import { uniqueImageUris } from '../defaults';
 import { colors, radius, spacing, typography } from '../theme';
 import { Pet, Post, UserProfile, WalkHistoryEntry } from '../types';
 import {
@@ -586,6 +588,7 @@ export function EditProfile({
 }) {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [petPhotoTargetId, setPetPhotoTargetId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = async () => {
@@ -605,18 +608,83 @@ export function EditProfile({
     onBack();
   };
 
-  const avatarOptions = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          formData.avatar,
-          ...formData.pets.map((pet) => pet.image),
-          ...mockPosts.slice(0, 6).map((post) => post.userAvatar),
-          ...mockPosts.slice(0, 6).map((post) => post.image),
-        ]),
-      ),
+  const photoOptions = useMemo(
+    () => uniqueImageUris([formData.avatar, ...formData.pets.map((pet) => pet.image)]),
     [formData.avatar, formData.pets],
   );
+
+  const petPhotoTarget = useMemo(
+    () => formData.pets.find((pet) => pet.id === petPhotoTargetId) ?? null,
+    [formData.pets, petPhotoTargetId],
+  );
+
+  const pickImageFromDevice = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      showAppNotice(
+        'Photo access needed',
+        permission.canAskAgain
+          ? 'Allow Pawchio to access your photo library so you can upload pictures.'
+          : 'Enable photo library access in your device settings to upload pictures.',
+      );
+      return null;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: 'images',
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+      base64: true,
+    });
+
+    if (result.canceled || !result.assets?.length) {
+      return null;
+    }
+
+    const asset = result.assets[0];
+    const mimeType =
+      asset.mimeType && asset.mimeType.startsWith('image/')
+        ? asset.mimeType
+        : 'image/jpeg';
+
+    if (asset.base64?.trim()) {
+      return `data:${mimeType};base64,${asset.base64}`;
+    }
+
+    const localUri = asset.uri?.trim();
+    if (!localUri) {
+      showAppNotice(
+        'Could not use image',
+        'The selected image did not include a usable file path.',
+      );
+      return null;
+    }
+
+    return localUri;
+  };
+
+  const handlePickProfilePhotoFromDevice = async () => {
+    const nextImage = await pickImageFromDevice();
+    if (!nextImage) return;
+    setFormData((current) => ({ ...current, avatar: nextImage }));
+    setShowAvatarPicker(false);
+  };
+
+  const handlePickPetPhotoFromDevice = async () => {
+    if (!petPhotoTargetId) return;
+
+    const nextImage = await pickImageFromDevice();
+    if (!nextImage) return;
+
+    setFormData((current) => ({
+      ...current,
+      pets: current.pets.map((pet) =>
+        pet.id === petPhotoTargetId ? { ...pet, image: nextImage } : pet,
+      ),
+    }));
+    setPetPhotoTargetId(null);
+  };
 
   const updatePet = (index: number, patch: Partial<Pet>) => {
     setFormData((current) => {
@@ -645,6 +713,9 @@ export function EditProfile({
   };
 
   const removePet = (petId: string) => {
+    if (petPhotoTargetId === petId) {
+      setPetPhotoTargetId(null);
+    }
     setFormData((current) => ({
       ...current,
       pets: current.pets.filter((pet) => pet.id !== petId),
@@ -767,7 +838,15 @@ export function EditProfile({
               <Card key={pet.id} style={styles.petEditorCard}>
                 <View style={styles.petEditorRow}>
                   <View style={styles.petEditorImageWrap}>
-                    <Image source={{ uri: pet.image }} style={styles.petEditorImage} resizeMode="cover" />
+                    <Pressable
+                      onPress={() => setPetPhotoTargetId(pet.id)}
+                      style={styles.petPhotoButton}
+                    >
+                      <Image source={{ uri: pet.image }} style={styles.petEditorImage} resizeMode="cover" />
+                      <View style={styles.petCameraButton}>
+                        <Camera size={14} color={colors.white} />
+                      </View>
+                    </Pressable>
                     <Pressable onPress={() => removePet(pet.id)} style={styles.petDeleteButton}>
                       <Text style={styles.petDeleteText}>×</Text>
                     </Pressable>
@@ -814,25 +893,90 @@ export function EditProfile({
       >
         <Text style={styles.dialogTitle}>Choose a profile photo</Text>
         <Text style={styles.dialogSubtitle}>
-          Pick one of your current Pawchio images to refresh your profile instantly.
+          Upload from your device or pick one of your current Pawchio images.
         </Text>
+        <AppButton
+          label="Upload from device"
+          variant="outline"
+          fullWidth
+          onPress={() => void handlePickProfilePhotoFromDevice()}
+        />
         <ScrollView
           style={{ maxHeight: 360 }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.galleryGrid}
         >
-          {avatarOptions.map((image) => (
-            <Pressable
-              key={image}
-              onPress={() => {
-                setFormData((current) => ({ ...current, avatar: image }));
-                setShowAvatarPicker(false);
-              }}
-              style={styles.galleryTile}
-            >
-              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
-            </Pressable>
-          ))}
+          {photoOptions.length ? (
+            photoOptions.map((image) => (
+              <Pressable
+                key={image}
+                onPress={() => {
+                  setFormData((current) => ({ ...current, avatar: image }));
+                  setShowAvatarPicker(false);
+                }}
+                style={styles.galleryTile}
+              >
+                <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+              </Pressable>
+            ))
+          ) : (
+            <View style={styles.galleryEmptyState}>
+              <Text style={styles.galleryEmptyText}>
+                Upload a photo from your device to start building your profile gallery.
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+      </AppModal>
+
+      <AppModal
+        visible={!!petPhotoTargetId}
+        onClose={() => setPetPhotoTargetId(null)}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>
+          {petPhotoTarget ? `Choose a photo for ${petPhotoTarget.name}` : 'Choose a pet photo'}
+        </Text>
+        <Text style={styles.dialogSubtitle}>
+          Upload from your device or pick one of your current Pawchio images.
+        </Text>
+        <AppButton
+          label="Upload from device"
+          variant="outline"
+          fullWidth
+          onPress={() => void handlePickPetPhotoFromDevice()}
+        />
+        <ScrollView
+          style={{ maxHeight: 360 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.galleryGrid}
+        >
+          {photoOptions.length ? (
+            photoOptions.map((image) => (
+              <Pressable
+                key={`${petPhotoTargetId ?? 'pet'}-${image}`}
+                onPress={() => {
+                  if (!petPhotoTargetId) return;
+                  setFormData((current) => ({
+                    ...current,
+                    pets: current.pets.map((pet) =>
+                      pet.id === petPhotoTargetId ? { ...pet, image } : pet,
+                    ),
+                  }));
+                  setPetPhotoTargetId(null);
+                }}
+                style={styles.galleryTile}
+              >
+                <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+              </Pressable>
+            ))
+          ) : (
+            <View style={styles.galleryEmptyState}>
+              <Text style={styles.galleryEmptyText}>
+                Upload a pet photo from your device to start filling this gallery.
+              </Text>
+            </View>
+          )}
         </ScrollView>
       </AppModal>
     </>
@@ -1395,6 +1539,16 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
+  galleryEmptyState: {
+    width: '100%',
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
+  },
+  galleryEmptyText: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
   galleryTile: {
     width: '47%',
     aspectRatio: 1,
@@ -1731,11 +1885,25 @@ const styles = StyleSheet.create({
   petEditorImageWrap: {
     position: 'relative',
   },
+  petPhotoButton: {
+    position: 'relative',
+  },
   petEditorImage: {
     width: 68,
     height: 68,
     borderRadius: radius.md,
     backgroundColor: colors.gray100,
+  },
+  petCameraButton: {
+    position: 'absolute',
+    right: 4,
+    bottom: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   petDeleteButton: {
     position: 'absolute',

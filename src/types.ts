@@ -86,6 +86,8 @@ export interface BuddyPost {
   petName: string;
   petBreed: string;
   petSize: string;
+  /** Pet photo for swipe / discovery cards (optional for older stored posts). */
+  petImage?: string;
   location: string;
   time: string;
   date: string;
@@ -93,6 +95,14 @@ export interface BuddyPost {
   distance: string;
   posted: string;
   pace: string;
+}
+
+/** Recorded when two users mutually like each other (swipe match). */
+export interface SwipeMatch {
+  peerUsername: string;
+  postId: string;
+  petName: string;
+  matchedAt: number;
 }
 
 export interface ActivityItem {

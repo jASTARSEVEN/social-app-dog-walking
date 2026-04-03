@@ -1,12 +1,52 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MapMarker, NotificationItem, WalkHistoryEntry } from './types';
+import {
+  BuddyPost,
+  MapMarker,
+  NotificationItem,
+  SwipeMatch,
+  WalkHistoryEntry,
+} from './types';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const WALK_HISTORY_KEY = 'pawchio_walk_history';
 const CUSTOM_MAP_MARKERS_KEY = 'pawchio_custom_map_markers';
+const CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY =
+  'pawchio_custom_map_markers_storage_mode';
+const CUSTOM_MAP_MARKERS_SUPABASE_SOURCE = 'supabase-source-of-truth';
 const JOINED_BUDDY_POST_IDS_KEY = 'pawchio_joined_buddy_post_ids';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
+const SWIPE_PASSED_POST_IDS_KEY = 'pawchio_swipe_passed_post_ids';
+const SWIPE_LIKED_POST_IDS_KEY = 'pawchio_swipe_liked_post_ids';
+const SWIPE_MATCHES_KEY = 'pawchio_swipe_matches';
+const SWIPE_INCOMING_USERNAMES_KEY = 'pawchio_swipe_incoming_usernames';
+const SWIPE_DIRECTED_LIKES_KEY = 'pawchio_swipe_directed_likes';
+const REMOVED_DEMO_INCOMING_USERNAMES = new Set([
+  'charlie_owner',
+  'luna_husky',
+  'sarah_and_max',
+]);
+
+type DirectedLike = { from: string; to: string };
+
+async function ensureSupabaseMapMarkerStorageMode(): Promise<void> {
+  if (!isSupabaseConfigured) {
+    return;
+  }
+
+  const currentMode = await AsyncStorage.getItem(
+    CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY,
+  );
+  if (currentMode === CUSTOM_MAP_MARKERS_SUPABASE_SOURCE) {
+    return;
+  }
+
+  await AsyncStorage.removeItem(CUSTOM_MAP_MARKERS_KEY);
+  await AsyncStorage.setItem(
+    CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY,
+    CUSTOM_MAP_MARKERS_SUPABASE_SOURCE,
+  );
+}
 
 export async function loadWalkHistory(): Promise<WalkHistoryEntry[]> {
   const local = await readJson<WalkHistoryEntry[]>(WALK_HISTORY_KEY, []);
@@ -43,25 +83,47 @@ export async function loadCustomMapMarkers(): Promise<MapMarker[]> {
     return local;
   }
 
+  await ensureSupabaseMapMarkerStorageMode();
+
   try {
     const remote = await fetchCustomMapMarkersFromSupabase();
-    return mergeByIdAndDedup(local, remote).slice(0, 200);
+    const next = remote.slice(0, 200);
+    await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
+    return next;
   } catch {
     return local;
   }
 }
 
+export type AppendCustomMapMarkerResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
 export async function appendCustomMapMarker(
   marker: MapMarker,
-): Promise<MapMarker[]> {
-  const current = await loadCustomMapMarkers();
-  const next = [marker, ...current.filter((m) => m.id !== marker.id)];
+): Promise<AppendCustomMapMarkerResult> {
+  if (!isSupabaseConfigured) {
+    const current = await loadCustomMapMarkers();
+    const next = [marker, ...current.filter((m) => m.id !== marker.id)];
+    await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
+    return { ok: true };
+  }
+
+  await ensureSupabaseMapMarkerStorageMode();
+
+  const result = await insertCustomMapMarkerToSupabase(marker);
+  if (!result.ok) {
+    return result;
+  }
+
+  const cached = await readJson<MapMarker[]>(CUSTOM_MAP_MARKERS_KEY, []);
+  const next = [marker, ...cached.filter((m) => m.id !== marker.id)].slice(
+    0,
+    200,
+  );
   await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
 
-  // Best-effort sync to Supabase; keep local cache as source of truth for immediate UI updates.
-  void insertCustomMapMarkerToSupabase(marker).catch(() => {});
-
-  return next;
+  return { ok: true };
 }
 
 async function fetchWalkHistoryFromSupabase(): Promise<WalkHistoryEntry[]> {
@@ -186,7 +248,9 @@ async function fetchCustomMapMarkersFromSupabase(): Promise<MapMarker[]> {
     .order('created_at', { ascending: false })
     .limit(500);
 
-  if (error) return [];
+  if (error) {
+    throw new Error(error.message ?? 'Could not load map markers.');
+  }
 
   const rows = (data ?? []) as Array<Record<string, unknown>>;
 
@@ -217,14 +281,20 @@ async function fetchCustomMapMarkersFromSupabase(): Promise<MapMarker[]> {
     .filter((v): v is MapMarker => Boolean(v));
 }
 
-async function insertCustomMapMarkerToSupabase(marker: MapMarker) {
-  if (!isSupabaseConfigured) return;
+async function insertCustomMapMarkerToSupabase(
+  marker: MapMarker,
+): Promise<AppendCustomMapMarkerResult> {
+  if (!isSupabaseConfigured) {
+    return { ok: true };
+  }
 
   const {
     data: { session },
   } = await supabase.auth.getSession();
 
-  if (!session?.user) return;
+  if (!session?.user) {
+    return { ok: false, message: 'You need to be signed in to add a place.' };
+  }
 
   const { error } = await supabase.from('custom_map_markers').insert({
     user_id: session.user.id,
@@ -241,17 +311,13 @@ async function insertCustomMapMarkerToSupabase(marker: MapMarker) {
   });
 
   if (error) {
-    return;
+    return {
+      ok: false,
+      message: error.message ?? 'Could not save the location to Supabase.',
+    };
   }
-}
 
-function mergeByIdAndDedup(left: MapMarker[], right: MapMarker[]) {
-  const map = new Map<string, MapMarker>();
-  for (const item of [...right, ...left]) {
-    if (!item?.id) continue;
-    map.set(item.id, item);
-  }
-  return Array.from(map.values());
+  return { ok: true };
 }
 
 function mergeByIdAndSortByEndedAtDesc(
@@ -321,6 +387,127 @@ export async function unblockUsername(username: string): Promise<string[]> {
   const next = current.filter((u) => u !== trimmed);
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
   return next;
+}
+
+export async function loadSwipePassedPostIds(): Promise<string[]> {
+  return readJson<string[]>(SWIPE_PASSED_POST_IDS_KEY, []);
+}
+
+export async function loadSwipeLikedPostIds(): Promise<string[]> {
+  return readJson<string[]>(SWIPE_LIKED_POST_IDS_KEY, []);
+}
+
+export async function loadSwipeMatches(): Promise<SwipeMatch[]> {
+  return readJson<SwipeMatch[]>(SWIPE_MATCHES_KEY, []);
+}
+
+/** Usernames who liked the viewer first (used to detect mutual match on swipe right). */
+export async function loadSwipeIncomingUsernames(): Promise<string[]> {
+  const raw = await AsyncStorage.getItem(SWIPE_INCOMING_USERNAMES_KEY);
+  if (raw == null) {
+    await AsyncStorage.setItem(SWIPE_INCOMING_USERNAMES_KEY, JSON.stringify([]));
+    return [];
+  }
+  const stored = await readJson<string[]>(SWIPE_INCOMING_USERNAMES_KEY, []);
+  const filtered = stored.filter(
+    (username) => !REMOVED_DEMO_INCOMING_USERNAMES.has(username),
+  );
+  if (filtered.length !== stored.length) {
+    await AsyncStorage.setItem(
+      SWIPE_INCOMING_USERNAMES_KEY,
+      JSON.stringify(filtered),
+    );
+  }
+  return filtered;
+}
+
+export async function recordSwipePassPost(postId: string): Promise<void> {
+  const current = await loadSwipePassedPostIds();
+  if (current.includes(postId)) return;
+  await AsyncStorage.setItem(
+    SWIPE_PASSED_POST_IDS_KEY,
+    JSON.stringify([...current, postId]),
+  );
+}
+
+async function loadDirectedLikes(): Promise<DirectedLike[]> {
+  return readJson<DirectedLike[]>(SWIPE_DIRECTED_LIKES_KEY, []);
+}
+
+async function saveDirectedLikes(edges: DirectedLike[]): Promise<void> {
+  await AsyncStorage.setItem(SWIPE_DIRECTED_LIKES_KEY, JSON.stringify(edges.slice(0, 500)));
+}
+
+async function appendSwipeMatchRecord(post: BuddyPost): Promise<void> {
+  const matches = await loadSwipeMatches();
+  const exists = matches.some(
+    (m) => m.peerUsername === post.username && m.postId === post.id,
+  );
+  if (exists) return;
+
+  const entry: SwipeMatch = {
+    peerUsername: post.username,
+    postId: post.id,
+    petName: post.petName,
+    matchedAt: Date.now(),
+  };
+  await AsyncStorage.setItem(
+    SWIPE_MATCHES_KEY,
+    JSON.stringify([entry, ...matches].slice(0, 60)),
+  );
+}
+
+/**
+ * Swipe right: records a like. Match when:
+ * - a stored incoming like says they liked you first, or
+ * - a stored directed like exists from them to you (mutual like).
+ */
+export async function recordSwipeLikePost(
+  post: BuddyPost,
+  viewerUsername: string,
+): Promise<{ matched: boolean }> {
+  const me = viewerUsername.trim();
+  const peer = post.username.trim();
+  if (!me || !peer) {
+    return { matched: false };
+  }
+
+  const liked = await loadSwipeLikedPostIds();
+  if (!liked.includes(post.id)) {
+    await AsyncStorage.setItem(SWIPE_LIKED_POST_IDS_KEY, JSON.stringify([...liked, post.id]));
+  }
+
+  const edges = await loadDirectedLikes();
+  const hadTheirLike = edges.some((e) => e.from === peer && e.to === me);
+  const hadMyLike = edges.some((e) => e.from === me && e.to === peer);
+
+  if (!hadMyLike) {
+    edges.push({ from: me, to: peer });
+    await saveDirectedLikes(edges);
+  }
+
+  const incoming = await loadSwipeIncomingUsernames();
+  const seedIdx = incoming.indexOf(peer);
+  if (seedIdx >= 0) {
+    incoming.splice(seedIdx, 1);
+    await AsyncStorage.setItem(SWIPE_INCOMING_USERNAMES_KEY, JSON.stringify(incoming));
+    await appendSwipeMatchRecord(post);
+    return { matched: true };
+  }
+
+  if (hadTheirLike) {
+    await appendSwipeMatchRecord(post);
+    return { matched: true };
+  }
+
+  return { matched: false };
+}
+
+export async function canMessageBuddyUsername(peerUsername: string): Promise<boolean> {
+  const trimmed = peerUsername.trim();
+  if (!trimmed) return false;
+  const matches = await loadSwipeMatches();
+  return matches.some((m) => m.peerUsername === trimmed);
 }
 
 async function readJson<T>(key: string, fallback: T): Promise<T> {

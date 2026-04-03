@@ -29,19 +29,13 @@ import {
   Utensils,
 } from 'lucide-react-native';
 import {
-  activities,
-  currentUser,
-  mapMarkers,
-  mockPosts,
-  notifications,
-} from '../data';
-import {
   copyTextToClipboard,
   openMapDirections,
   shareContent,
   showAppNotice,
 } from '../actions';
 import { AppMap, type AppMapMarker } from '../components/AppMap';
+import { uniqueImageUris } from '../defaults';
 import {
   formatCoordinateLabel,
   reverseGeocodeCoordinate,
@@ -53,11 +47,16 @@ import {
   loadJoinedBuddyPostIds,
   loadNotifications,
   loadCustomMapMarkers,
+  loadSwipeIncomingUsernames,
+  loadSwipeLikedPostIds,
+  loadSwipeMatches,
+  loadSwipePassedPostIds,
+  recordSwipeLikePost,
+  recordSwipePassPost,
   setJoinedBuddyPostIds,
 } from '../localPersistence';
 import { colors, radius, spacing, typography } from '../theme';
 import {
-  activityItemToBuddyPost,
   fetchPublishedCommunityActivitiesFromSupabase,
   insertCommunityActivityToSupabase,
 } from '../lib/activities';
@@ -72,6 +71,7 @@ import {
   Post,
   UserProfile,
 } from '../types';
+import { SwipeBuddyDeck } from '../components/SwipeBuddyDeck';
 import {
   AppButton,
   AppModal,
@@ -86,29 +86,6 @@ import {
   ToggleRow,
   Chip,
 } from '../ui';
-
-const galleryImages = mockPosts.slice(0, 6).map((post) => post.image);
-
-const presetLocations = [
-  {
-    label: 'Central Bark Plaza',
-    address: 'Central Bark Plaza, New York',
-    lat: 40.7829,
-    lng: -73.9654,
-  },
-  {
-    label: 'Riverside Walkway',
-    address: 'Riverside Walkway, New York',
-    lat: 40.8012,
-    lng: -73.9717,
-  },
-  {
-    label: 'Bark & Brew Patio',
-    address: 'Bark & Brew Patio, New York',
-    lat: 40.7589,
-    lng: -73.9851,
-  },
-];
 
 const EVENT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -180,6 +157,13 @@ function createDraftMapLocation(
   };
 }
 
+function buildGalleryImages(viewerProfile: UserProfile) {
+  return uniqueImageUris([
+    viewerProfile.avatar,
+    ...viewerProfile.pets.map((pet) => pet.image),
+  ]);
+}
+
 export function SearchTab({
   posts,
   onBack,
@@ -219,17 +203,27 @@ export function SearchTab({
         </View>
       </View>
 
-      <View style={styles.imageGrid}>
-        {filteredPosts.map((post) => (
-          <Pressable
-            key={post.id}
-            style={styles.imageGridTile}
-            onPress={() => setSelectedPost(post)}
-          >
-            <Image source={{ uri: post.image }} style={styles.imageGridImage} resizeMode="cover" />
-          </Pressable>
-        ))}
-      </View>
+      {filteredPosts.length ? (
+        <View style={styles.imageGrid}>
+          {filteredPosts.map((post) => (
+            <Pressable
+              key={post.id}
+              style={styles.imageGridTile}
+              onPress={() => setSelectedPost(post)}
+            >
+              <Image source={{ uri: post.image }} style={styles.imageGridImage} resizeMode="cover" />
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <Card style={styles.emptyStateCard}>
+          <Search size={24} color={colors.primary} />
+          <Text style={styles.emptyStateTitle}>No posts yet</Text>
+          <Text style={styles.emptyStateBody}>
+            Posts you create or load from Supabase will appear here for search.
+          </Text>
+        </Card>
+      )}
 
       <AppModal
         visible={!!selectedPost}
@@ -282,24 +276,13 @@ export function NotificationsTab({
 }: {
   onBack: () => void;
 }) {
-  const [items, setItems] = useState<NotificationItem[]>(notifications);
+  const [items, setItems] = useState<NotificationItem[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     void loadNotifications().then((local) => {
       if (cancelled) return;
-      if (!local.length) return;
-
-      // Prefer locally-triggered notifications (walks, buddy messages, etc).
-      const merged = [...local, ...notifications];
-      const seen = new Set<string>();
-      const deduped: NotificationItem[] = [];
-      for (const n of merged) {
-        if (seen.has(n.id)) continue;
-        seen.add(n.id);
-        deduped.push(n);
-      }
-      setItems(deduped.slice(0, 30));
+      setItems(local.slice(0, 30));
     });
     return () => {
       cancelled = true;
@@ -319,11 +302,21 @@ export function NotificationsTab({
         <View style={{ width: 40 }} />
       </View>
 
-      <View style={styles.notificationsList}>
-        {items.map((notification) => (
-          <NotificationRow key={notification.id} notification={notification} />
-        ))}
-      </View>
+      {items.length ? (
+        <View style={styles.notificationsList}>
+          {items.map((notification) => (
+            <NotificationRow key={notification.id} notification={notification} />
+          ))}
+        </View>
+      ) : (
+        <Card style={styles.emptyStateCard}>
+          <AlertCircle size={24} color={colors.primary} />
+          <Text style={styles.emptyStateTitle}>No notifications yet</Text>
+          <Text style={styles.emptyStateBody}>
+            New activity like buddy messages, map pins, and walk shares will land here.
+          </Text>
+        </Card>
+      )}
     </ScreenScrollView>
   );
 }
@@ -334,14 +327,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
   >('buddies');
   const [showPostOptions, setShowPostOptions] = useState(false);
   const [localBuddyPosts, setLocalBuddyPosts] = useState<BuddyPost[]>([]);
-  const [activityItems, setActivityItems] = useState<ActivityItem[]>(() =>
-    isSupabaseConfigured ? [] : activities,
-  );
-
-  const buddyItems = useMemo(
-    () => [...localBuddyPosts, ...activityItems.map(activityItemToBuddyPost)],
-    [localBuddyPosts, activityItems],
-  );
+  const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -358,7 +344,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
         setActivityItems(result.items);
       } else {
         showAppNotice('Could not load activities', result.message);
-        setActivityItems(activities);
+        setActivityItems([]);
       }
     })();
 
@@ -409,10 +395,13 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
           </View>
         </View>
 
-        {activeTab === 'buddies' ? <FindBuddiesTab posts={buddyItems} /> : null}
-        {activeTab === 'activities' ? <FindActivitiesTab items={activityItems} /> : null}
+        {activeTab === 'buddies' ? <FindBuddiesTab posts={localBuddyPosts} viewerProfile={viewerProfile} /> : null}
+        {activeTab === 'activities' ? (
+          <FindActivitiesTab items={activityItems} viewerProfile={viewerProfile} />
+        ) : null}
         {activeTab === 'post-buddy' ? (
           <PostBuddySearchTab
+            viewerProfile={viewerProfile}
             onSaveDraft={(title) =>
               showAppNotice(
                 'Buddy draft saved',
@@ -485,18 +474,38 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
   );
 }
 
-function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
+function FindBuddiesTab({
+  posts,
+  viewerProfile,
+}: {
+  posts: BuddyPost[];
+  viewerProfile: UserProfile;
+}) {
   const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [joinedIds, setJoinedIds] = useState<string[]>([]);
   const [messageTarget, setMessageTarget] = useState<BuddyPost | null>(null);
   const [messageText, setMessageText] = useState('');
+  const [passedSwipeIds, setPassedSwipeIds] = useState<Set<string>>(() => new Set());
+  const [likedSwipeIds, setLikedSwipeIds] = useState<Set<string>>(() => new Set());
+  const [matchUsernames, setMatchUsernames] = useState<Set<string>>(() => new Set());
+  const [incomingSwipeUsernames, setIncomingSwipeUsernames] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     let cancelled = false;
-    void loadJoinedBuddyPostIds().then((ids) => {
+    void Promise.all([
+      loadJoinedBuddyPostIds(),
+      loadSwipePassedPostIds(),
+      loadSwipeLikedPostIds(),
+      loadSwipeMatches(),
+      loadSwipeIncomingUsernames(),
+    ]).then(([joined, passed, liked, matches, incoming]) => {
       if (cancelled) return;
-      setJoinedIds(ids);
+      setJoinedIds(joined);
+      setPassedSwipeIds(new Set(passed));
+      setLikedSwipeIds(new Set(liked));
+      setMatchUsernames(new Set(matches.map((m) => m.peerUsername)));
+      setIncomingSwipeUsernames(new Set(incoming));
     });
     return () => {
       cancelled = true;
@@ -516,7 +525,51 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
     }
   }, [filter, posts]);
 
+  const swipeDeckPosts = useMemo(
+    () =>
+      filtered.filter(
+        (post) =>
+          post.username !== viewerProfile.username &&
+          !passedSwipeIds.has(post.id) &&
+          !likedSwipeIds.has(post.id),
+      ),
+    [filtered, passedSwipeIds, likedSwipeIds, viewerProfile.username],
+  );
+
+  const handleSwipeComplete = async (post: BuddyPost, direction: 'left' | 'right') => {
+    if (post.username === viewerProfile.username) {
+      showAppNotice('Your post', 'You cannot like or pass your own buddy request.');
+      return;
+    }
+
+    if (direction === 'left') {
+      await recordSwipePassPost(post.id);
+      setPassedSwipeIds((prev) => new Set([...prev, post.id]));
+      return;
+    }
+
+    const { matched } = await recordSwipeLikePost(post, viewerProfile.username);
+    setLikedSwipeIds((prev) => new Set([...prev, post.id]));
+    if (matched) {
+      setMatchUsernames((prev) => new Set([...prev, post.username]));
+      setIncomingSwipeUsernames((prev) => {
+        const next = new Set(prev);
+        next.delete(post.username);
+        return next;
+      });
+      showAppNotice(
+        "It's a match!",
+        `You and ${post.petName} can message each other now.`,
+      );
+    }
+  };
+
   const toggleJoin = (post: BuddyPost) => {
+    if (post.username === viewerProfile.username) {
+      showAppNotice('Your post', 'You cannot join your own buddy request.');
+      return;
+    }
+
     setJoinedIds((current) => {
       const next = current.includes(post.id)
         ? current.filter((id) => id !== post.id)
@@ -532,6 +585,14 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
       showAppNotice(
         'Write a message',
         'Add a quick note before sending your buddy request.',
+      );
+      return;
+    }
+
+    if (!matchUsernames.has(messageTarget.username)) {
+      showAppNotice(
+        'Match required',
+        'Swipe right on each other in Buddy swipe to unlock messaging.',
       );
       return;
     }
@@ -576,74 +637,116 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
           description="Connect with nearby pet owners for walks, playtime, and adventures!"
         />
 
-        <View style={styles.cardStack}>
-          {filtered.map((post) => {
-            const joined = joinedIds.includes(post.id);
-            return (
-              <Card key={post.id} style={styles.findCard}>
-                <View style={styles.findUserRow}>
-                  <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.findUserMeta}>
-                      <View>
-                        <Text style={styles.findUserName}>{post.username}</Text>
-                        <Text style={styles.findUserTime}>{post.posted}</Text>
+        <SwipeBuddyDeck
+          posts={swipeDeckPosts}
+          incomingUsernames={incomingSwipeUsernames}
+          onSwipeComplete={handleSwipeComplete}
+        />
+
+        {filtered.length ? (
+          <View style={styles.cardStack}>
+            {filtered.map((post) => {
+              const joined = joinedIds.includes(post.id);
+              const isOwnPost = post.username === viewerProfile.username;
+              return (
+                <Card key={post.id} style={styles.findCard}>
+                  <View style={styles.findUserRow}>
+                    <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.findUserMeta}>
+                        <View>
+                          <Text style={styles.findUserName}>{post.username}</Text>
+                          <Text style={styles.findUserTime}>{post.posted}</Text>
+                          {isOwnPost ? (
+                            <Badge
+                              label="Posted by you"
+                              variant="secondary"
+                              style={styles.ownItemBadge}
+                            />
+                          ) : null}
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          {incomingSwipeUsernames.has(post.username) ? (
+                            <Badge label="Liked you" variant="outline" />
+                          ) : null}
+                          {matchUsernames.has(post.username) ? (
+                            <Badge label="Matched" variant="primary" />
+                          ) : null}
+                          <Badge label={post.distance} variant="primary" />
+                        </View>
                       </View>
-                      <Badge label={post.distance} variant="primary" />
                     </View>
                   </View>
-                </View>
 
-                <View style={styles.petMetaCard}>
-                  <Dog size={16} color={colors.primary} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.petMetaTitle}>
-                      {post.petName}
-                      <Text style={styles.petMetaDivider}> • </Text>
-                      <Text style={styles.petMetaSub}>{post.petBreed}</Text>
-                    </Text>
+                  <View style={styles.petMetaCard}>
+                    {post.petImage ? (
+                      <Image
+                        source={{ uri: post.petImage }}
+                        style={styles.buddyPetThumb}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <Dog size={16} color={colors.primary} />
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.petMetaTitle}>
+                        {post.petName}
+                        <Text style={styles.petMetaDivider}> • </Text>
+                        <Text style={styles.petMetaSub}>{post.petBreed}</Text>
+                      </Text>
+                    </View>
+                    <Badge label={post.petSize} variant="outline" />
                   </View>
-                  <Badge label={post.petSize} variant="outline" />
-                </View>
 
-                <View style={styles.findDetailList}>
-                  <View style={styles.findDetailRow}>
-                    <MapPin size={16} color={colors.textSoft} />
-                    <Text style={styles.findDetailText}>{post.location}</Text>
+                  <View style={styles.findDetailList}>
+                    <View style={styles.findDetailRow}>
+                      <MapPin size={16} color={colors.textSoft} />
+                      <Text style={styles.findDetailText}>{post.location}</Text>
+                    </View>
+                    <View style={styles.findDetailRow}>
+                      <Calendar size={16} color={colors.textSoft} />
+                      <Text style={styles.findDetailText}>
+                        {post.date} at {post.time}
+                      </Text>
+                      <Badge label={`${post.pace} pace`} variant="secondary" />
+                    </View>
                   </View>
-                  <View style={styles.findDetailRow}>
-                    <Calendar size={16} color={colors.textSoft} />
-                    <Text style={styles.findDetailText}>
-                      {post.date} at {post.time}
-                    </Text>
-                    <Badge label={`${post.pace} pace`} variant="secondary" />
+
+                  <Text style={styles.findMessage}>{post.message}</Text>
+
+                  <View style={styles.findActionRow}>
+                    <AppButton
+                      label={isOwnPost ? 'Your Post' : joined ? 'Joined' : 'Join Walk'}
+                      icon={<CheckCircle size={16} color={colors.white} />}
+                      variant={joined ? 'secondary' : 'primary'}
+                      fullWidth
+                      style={{ flex: 1 }}
+                      disabled={isOwnPost}
+                      onPress={() => toggleJoin(post)}
+                    />
+                    <AppButton
+                      label="Message"
+                      variant="outline"
+                      icon={<MessageCircle size={16} color={colors.primary} />}
+                      fullWidth
+                      style={{ flex: 1 }}
+                      disabled={isOwnPost}
+                      onPress={() => setMessageTarget(post)}
+                    />
                   </View>
-                </View>
-
-                <Text style={styles.findMessage}>{post.message}</Text>
-
-                <View style={styles.findActionRow}>
-                  <AppButton
-                    label={joined ? 'Joined' : 'Join Walk'}
-                    icon={<CheckCircle size={16} color={colors.white} />}
-                    variant={joined ? 'secondary' : 'primary'}
-                    fullWidth
-                    style={{ flex: 1 }}
-                    onPress={() => toggleJoin(post)}
-                  />
-                  <AppButton
-                    label="Message"
-                    variant="outline"
-                    icon={<MessageCircle size={16} color={colors.primary} />}
-                    fullWidth
-                    style={{ flex: 1 }}
-                    onPress={() => setMessageTarget(post)}
-                  />
-                </View>
-              </Card>
-            );
-          })}
-        </View>
+                </Card>
+              );
+            })}
+          </View>
+        ) : (
+          <Card style={styles.emptyStateCard}>
+            <Users size={24} color={colors.primary} />
+            <Text style={styles.emptyStateTitle}>No buddy posts yet</Text>
+            <Text style={styles.emptyStateBody}>
+              Post your own walking buddy request to start the community board.
+            </Text>
+          </Card>
+        )}
       </View>
 
       <AppModal
@@ -680,6 +783,11 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
             <Text style={styles.modalDialogSubtitle}>
               Reach out about walking with {messageTarget.petName} at {messageTarget.location}.
             </Text>
+            {!matchUsernames.has(messageTarget.username) ? (
+              <Text style={styles.modalDialogSubtitle}>
+                Mutual swipe likes are required before messages can be sent.
+              </Text>
+            ) : null}
             <InputField
               label="Message"
               value={messageText}
@@ -687,6 +795,7 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
               placeholder="Hi! We'd love to join your walk."
               multiline
               numberOfLines={4}
+              editable={matchUsernames.has(messageTarget.username)}
             />
             <View style={styles.formActionRow}>
               <AppButton
@@ -700,6 +809,7 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
                 label="Send"
                 fullWidth
                 style={{ flex: 1 }}
+                disabled={!matchUsernames.has(messageTarget.username)}
                 onPress={sendMessage}
               />
             </View>
@@ -710,7 +820,13 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
   );
 }
 
-function FindActivitiesTab({ items }: { items: ActivityItem[] }) {
+function FindActivitiesTab({
+  items,
+  viewerProfile,
+}: {
+  items: ActivityItem[];
+  viewerProfile: UserProfile;
+}) {
   const [filter, setFilter] = useState<'all' | 'weekend' | 'nearby' | 'playdate'>('all');
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [joinedIds, setJoinedIds] = useState<string[]>([]);
@@ -739,6 +855,11 @@ function FindActivitiesTab({ items }: { items: ActivityItem[] }) {
   const visibleItems = filtered.slice(0, visibleCount);
 
   const toggleJoin = (activity: ActivityItem) => {
+    if (activity.organizer === viewerProfile.username) {
+      showAppNotice('Your activity', 'You cannot join your own activity.');
+      return;
+    }
+
     setJoinedIds((current) =>
       current.includes(activity.id)
         ? current.filter((id) => id !== activity.id)
@@ -761,34 +882,47 @@ function FindActivitiesTab({ items }: { items: ActivityItem[] }) {
           />
         </ScrollView>
 
-        <View style={styles.cardStack}>
-          {visibleItems.map((activity) => (
-            <ActivityCard
-              key={activity.id}
-              activity={activity}
-              joined={joinedIds.includes(activity.id)}
-              onJoin={() => toggleJoin(activity)}
-              onViewDetails={() => setSelectedActivity(activity)}
-            />
-          ))}
-        </View>
+        {visibleItems.length ? (
+          <View style={styles.cardStack}>
+            {visibleItems.map((activity) => (
+              <ActivityCard
+                key={activity.id}
+                activity={activity}
+                joined={joinedIds.includes(activity.id)}
+                isOwnActivity={activity.organizer === viewerProfile.username}
+                onJoin={() => toggleJoin(activity)}
+                onViewDetails={() => setSelectedActivity(activity)}
+              />
+            ))}
+          </View>
+        ) : (
+          <Card style={styles.emptyStateCard}>
+            <Calendar size={24} color={colors.primary} />
+            <Text style={styles.emptyStateTitle}>No activities published yet</Text>
+            <Text style={styles.emptyStateBody}>
+              Create the first meetup, playdate, or walk to populate discovery.
+            </Text>
+          </Card>
+        )}
 
-        <AppButton
-          label="Load More Activities"
-          variant="outline"
-          style={{ marginHorizontal: spacing.lg }}
-          onPress={() => {
-            if (visibleCount >= filtered.length) {
-              showAppNotice(
-                'All caught up',
-                'You have already loaded every matching activity.',
-              );
-              return;
-            }
+        {filtered.length ? (
+          <AppButton
+            label="Load More Activities"
+            variant="outline"
+            style={{ marginHorizontal: spacing.lg }}
+            onPress={() => {
+              if (visibleCount >= filtered.length) {
+                showAppNotice(
+                  'All caught up',
+                  'You have already loaded every matching activity.',
+                );
+                return;
+              }
 
-            setVisibleCount((current) => current + 3);
-          }}
-        />
+              setVisibleCount((current) => current + 3);
+            }}
+          />
+        ) : null}
       </View>
 
       <AppModal
@@ -863,9 +997,11 @@ function FindActivitiesTab({ items }: { items: ActivityItem[] }) {
 }
 
 function PostBuddySearchTab({
+  viewerProfile,
   onSaveDraft,
   onPost,
 }: {
+  viewerProfile: UserProfile;
   onSaveDraft: (title: string) => void;
   onPost: (post: BuddyPost) => void;
 }) {
@@ -882,6 +1018,10 @@ function PostBuddySearchTab({
   const [lookingFor, setLookingFor] = useState<string>();
   const [selectedPhoto, setSelectedPhoto] = useState<string>();
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
+  const galleryImages = useMemo(
+    () => buildGalleryImages(viewerProfile),
+    [viewerProfile],
+  );
 
   const toggleDay = (day: string) => {
     setSelectedDays((current) =>
@@ -923,10 +1063,11 @@ function PostBuddySearchTab({
 
     onPost({
       id: `buddy-${Date.now()}`,
-      username: currentUser.username,
-      userAvatar: currentUser.avatar,
-      petName: currentUser.pets[0]?.name || 'Your pup',
-      petBreed: currentUser.pets[0]?.breed || 'Companion dog',
+      username: viewerProfile.username,
+      userAvatar: viewerProfile.avatar,
+      petImage: selectedPhoto || viewerProfile.pets[0]?.image || viewerProfile.avatar,
+      petName: viewerProfile.pets[0]?.name || 'Your pet',
+      petBreed: viewerProfile.pets[0]?.breed || 'Companion pet',
       petSize:
         petSize === 'small'
           ? 'Small'
@@ -1146,18 +1287,26 @@ function PostBuddySearchTab({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.galleryGrid}
         >
-          {galleryImages.map((image) => (
-            <Pressable
-              key={image}
-              onPress={() => {
-                setSelectedPhoto(image);
-                setShowPhotoPicker(false);
-              }}
-              style={styles.galleryTile}
-            >
-              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
-            </Pressable>
-          ))}
+          {galleryImages.length ? (
+            galleryImages.map((image) => (
+              <Pressable
+                key={image}
+                onPress={() => {
+                  setSelectedPhoto(image);
+                  setShowPhotoPicker(false);
+                }}
+                style={styles.galleryTile}
+              >
+                <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+              </Pressable>
+            ))
+          ) : (
+            <View style={styles.emptyGalleryPanel}>
+              <Text style={styles.emptyStateBody}>
+                Add a profile or pet photo first if you want to attach one here.
+              </Text>
+            </View>
+          )}
         </ScrollView>
       </AppModal>
     </>
@@ -1188,8 +1337,11 @@ function PostActivityTab({
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [meetingPoint, setMeetingPoint] = useState<DraftMapLocation | null>(null);
-  const [selectedPreset, setSelectedPreset] = useState<(typeof presetLocations)[number] | null>(null);
   const gpsLocation = useGpsLocation();
+  const galleryImages = useMemo(
+    () => buildGalleryImages(viewerProfile),
+    [viewerProfile],
+  );
   const dateError =
     dateTouched || submitAttempted ? getEventDateError(date) : null;
   const meetingDraftPin = meetingPoint
@@ -1263,6 +1415,7 @@ function PostActivityTab({
       return;
     }
 
+    setShowLocationPicker(false);
     void resolveMeetingPointLabel(nextLocation, true);
   };
 
@@ -1279,7 +1432,7 @@ function PostActivityTab({
     setActivityType(undefined);
     setRequirements(undefined);
     setSelectedPhoto(undefined);
-    setSelectedPreset(null);
+    setMeetingPoint(null);
   };
 
   const buildSupabasePayload = (status: 'draft' | 'published') => ({
@@ -1290,9 +1443,8 @@ function PostActivityTab({
     activityDate: date.trim() || undefined,
     activityTime: time.trim() || undefined,
     locationText: location.trim(),
-    // Prefer the user-tapped map pin; fall back to the quick preset.
-    latitude: meetingPoint?.lat ?? selectedPreset?.lat ?? null,
-    longitude: meetingPoint?.lng ?? selectedPreset?.lng ?? null,
+    latitude: meetingPoint?.lat ?? null,
+    longitude: meetingPoint?.lng ?? null,
     maxParticipants:
       maxParticipants.trim() === ''
         ? null
@@ -1364,7 +1516,7 @@ function PostActivityTab({
       maxParticipants: maxVal,
       currentParticipants: 1,
       petRequirement: requirements ? requirements.replace(/-/g, ' ') : 'All pets welcome',
-      distance: selectedPreset ? 'Pinned just now' : 'New',
+      distance: meetingPoint ? 'Map pinned' : 'New',
       image: selectedPhoto,
     });
     resetForm();
@@ -1453,10 +1605,10 @@ function PostActivityTab({
         <Pressable style={styles.mapPreview} onPress={() => setShowLocationPicker(true)}>
           <MapPin size={28} color={colors.textSoft} />
           <Text style={styles.mapPreviewText}>
-            {selectedPreset ? selectedPreset.label : 'Map preview will appear here'}
+            {meetingPoint?.label || 'Tap to set meetup pin on the map'}
           </Text>
           <Text style={styles.mapPreviewSubtext}>
-            {selectedPreset ? selectedPreset.address : 'Tap to adjust location'}
+            {meetingPoint ? 'Pinned for this event' : 'You can also keep using the location field only'}
           </Text>
         </Pressable>
 
@@ -1534,18 +1686,26 @@ function PostActivityTab({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.galleryGrid}
         >
-          {galleryImages.map((image) => (
-            <Pressable
-              key={image}
-              onPress={() => {
-                setSelectedPhoto(image);
-                setShowPhotoPicker(false);
-              }}
-              style={styles.galleryTile}
-            >
-              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
-            </Pressable>
-          ))}
+          {galleryImages.length ? (
+            galleryImages.map((image) => (
+              <Pressable
+                key={image}
+                onPress={() => {
+                  setSelectedPhoto(image);
+                  setShowPhotoPicker(false);
+                }}
+                style={styles.galleryTile}
+              >
+                <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+              </Pressable>
+            ))
+          ) : (
+            <View style={styles.emptyGalleryPanel}>
+              <Text style={styles.emptyStateBody}>
+                Add a profile or pet photo first if you want a cover image here.
+              </Text>
+            </View>
+          )}
         </ScrollView>
       </AppModal>
 
@@ -1556,36 +1716,37 @@ function PostActivityTab({
       >
         <Text style={styles.modalDialogTitle}>Pick a meetup pin</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Choose a sample location for the event map preview.
+          Tap the map to place a pin or use your current location.
         </Text>
-        <View style={styles.dialogStack}>
-          {presetLocations.map((preset) => (
-            <AppButton
-              key={preset.label}
-              label={preset.label}
-              variant={selectedPreset?.label === preset.label ? 'secondary' : 'outline'}
-              fullWidth
-              onPress={() => {
-                setSelectedPreset(preset);
-                // Keep the tapped/preset pin coordinates in sync for publishing.
-                setMeetingPoint({
-                  lat: preset.lat,
-                  lng: preset.lng,
-                  label: preset.label,
-                });
-                setLocation(preset.address);
-                setShowLocationPicker(false);
-              }}
-            />
-          ))}
-        </View>
+        <AppButton
+          label="Use Current Location"
+          variant="outline"
+          fullWidth
+          onPress={() => void handleUseCurrentMeetingPoint()}
+        />
+        <AppMap
+          style={styles.mapPickerCanvas}
+          markers={[]}
+          draftPin={meetingDraftPin}
+          onMapPress={handleEventMapPress}
+          showsUserLocation={true}
+        />
+        <Text style={styles.mapPickerHelperText}>
+          {meetingPoint
+            ? `Selected: ${meetingPoint.label}`
+            : 'Tap anywhere on the map to place your meetup pin.'}
+        </Text>
       </AppModal>
     </>
   );
 }
 
-export function PetFriendlyMap() {
-  const [markerItems, setMarkerItems] = useState<MapMarker[]>(mapMarkers);
+export function PetFriendlyMap({
+  viewerProfile,
+}: {
+  viewerProfile: UserProfile;
+}) {
+  const [markerItems, setMarkerItems] = useState<MapMarker[]>([]);
   const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [filter, setFilter] = useState<'all' | MapMarkerType>('all');
@@ -1599,6 +1760,7 @@ export function PetFriendlyMap() {
   const [draftCoordinates, setDraftCoordinates] = useState<DraftMapLocation | null>(
     null,
   );
+  const gpsLocation = useGpsLocation();
 
   useEffect(() => {
     let isActive = true;
@@ -1713,6 +1875,22 @@ export function PetFriendlyMap() {
     });
   };
 
+  const handleUseCurrentDraftLocation = async () => {
+    const nextLocation =
+      gpsLocation.currentLocation ?? (await gpsLocation.requestCurrentLocation());
+
+    if (!nextLocation) {
+      showAppNotice(
+        'Location unavailable',
+        'Allow location access and make sure GPS is enabled to use your current position.',
+      );
+      return;
+    }
+
+    setShowLocationPicker(false);
+    handleDraftMapPress(nextLocation);
+  };
+
   const handleAddLocation = async () => {
     if (!placeType || !placeName.trim() || !address.trim() || !description.trim()) {
       showAppNotice(
@@ -1742,10 +1920,16 @@ export function PetFriendlyMap() {
     setSelectedMarker(nextMarker);
     setShowAddDialog(false);
     resetLocationDraft();
-    try {
-      await appendCustomMapMarker(nextMarker);
-    } catch {
-      // Keep the new place visible even if local persistence fails.
+    const result = await appendCustomMapMarker(nextMarker);
+    if (!result.ok) {
+      setMarkerItems((current) =>
+        current.filter((marker) => marker.id !== nextMarker.id),
+      );
+      setSelectedMarker((current) =>
+        current?.id === nextMarker.id ? null : current,
+      );
+      showAppNotice('Could not add location', result.message);
+      return;
     }
     showAppNotice(
       'Location added',
@@ -1755,11 +1939,11 @@ export function PetFriendlyMap() {
     void appendNotification({
       id: `notif-map-${Date.now()}`,
       type: 'follow',
-      username: currentUser.username,
-      userAvatar: currentUser.avatar,
+      username: viewerProfile.username,
+      userAvatar: viewerProfile.avatar,
       message: `added "${nextMarker.name}" to the map`,
       timestamp: 'Just now',
-      postImage: currentUser.avatar,
+      postImage: viewerProfile.avatar,
     });
   };
 
@@ -1801,7 +1985,7 @@ export function PetFriendlyMap() {
           markers={mapViewMarkers}
           draftPin={draftPin}
           onMarkerPress={handleMapMarkerPress}
-          showsUserLocation={false}
+          showsUserLocation={true}
         />
 
         <View style={styles.locationsSection}>
@@ -1810,55 +1994,65 @@ export function PetFriendlyMap() {
             <Badge label={`${filteredMarkers.length} places`} variant="secondary" />
           </View>
 
-          <View style={styles.cardStack}>
-            {filteredMarkers.map((marker) => (
-              <Card key={marker.id} style={styles.locationCard}>
-                <Pressable onPress={() => setSelectedMarker(marker)} style={styles.locationCardInner}>
-                  <View
-                    style={[
-                      styles.locationIconWrap,
-                      { backgroundColor: getMarkerColor(marker.type) },
-                    ]}
-                  >
-                    {renderMarkerIcon(marker.type, colors.white)}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.locationCardHeader}>
-                      <Text style={styles.locationName}>{marker.name}</Text>
-                      <Badge label={marker.distance} variant="outline" />
+          {filteredMarkers.length ? (
+            <View style={styles.cardStack}>
+              {filteredMarkers.map((marker) => (
+                <Card key={marker.id} style={styles.locationCard}>
+                  <Pressable onPress={() => setSelectedMarker(marker)} style={styles.locationCardInner}>
+                    <View
+                      style={[
+                        styles.locationIconWrap,
+                        { backgroundColor: getMarkerColor(marker.type) },
+                      ]}
+                    >
+                      {renderMarkerIcon(marker.type, colors.white)}
                     </View>
-
-                    {marker.type !== 'warning' ? (
-                      <View style={styles.locationRatingRow}>
-                        <Star size={14} color="#FBBF24" fill="#FBBF24" />
-                        <Text style={styles.locationRating}>{marker.rating}</Text>
-                        <Text style={styles.locationReviews}>({marker.reviews} reviews)</Text>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.locationCardHeader}>
+                        <Text style={styles.locationName}>{marker.name}</Text>
+                        <Badge label={marker.distance} variant="outline" />
                       </View>
-                    ) : null}
 
-                    <Text style={styles.locationDescription} numberOfLines={2}>
-                      {marker.description}
-                    </Text>
+                      {marker.type !== 'warning' ? (
+                        <View style={styles.locationRatingRow}>
+                          <Star size={14} color="#FBBF24" fill="#FBBF24" />
+                          <Text style={styles.locationRating}>{marker.rating}</Text>
+                          <Text style={styles.locationReviews}>({marker.reviews} reviews)</Text>
+                        </View>
+                      ) : null}
 
-                    {marker.facilities.length ? (
-                      <View style={styles.locationFacilityRow}>
-                        {marker.facilities.slice(0, 3).map((facility: string) => (
-                          <Badge key={facility} label={facility} variant="outline" />
-                        ))}
-                        {marker.facilities.length > 3 ? (
-                          <Badge label={`+${marker.facilities.length - 3}`} variant="outline" />
-                        ) : null}
-                      </View>
-                    ) : null}
+                      <Text style={styles.locationDescription} numberOfLines={2}>
+                        {marker.description}
+                      </Text>
 
-                    {marker.type === 'warning' ? (
-                      <Badge label="⚠️ Caution Required" variant="danger" style={{ marginTop: spacing.sm }} />
-                    ) : null}
-                  </View>
-                </Pressable>
-              </Card>
-            ))}
-          </View>
+                      {marker.facilities.length ? (
+                        <View style={styles.locationFacilityRow}>
+                          {marker.facilities.slice(0, 3).map((facility: string) => (
+                            <Badge key={facility} label={facility} variant="outline" />
+                          ))}
+                          {marker.facilities.length > 3 ? (
+                            <Badge label={`+${marker.facilities.length - 3}`} variant="outline" />
+                          ) : null}
+                        </View>
+                      ) : null}
+
+                      {marker.type === 'warning' ? (
+                        <Badge label="⚠️ Caution Required" variant="danger" style={{ marginTop: spacing.sm }} />
+                      ) : null}
+                    </View>
+                  </Pressable>
+                </Card>
+              ))}
+            </View>
+          ) : (
+            <Card style={styles.emptyStateCard}>
+              <MapPin size={24} color={colors.primary} />
+              <Text style={styles.emptyStateTitle}>No places pinned yet</Text>
+              <Text style={styles.emptyStateBody}>
+                Add the first pet-friendly location to start building the community map.
+              </Text>
+            </Card>
+          )}
         </View>
       </ScreenScrollView>
 
@@ -1913,7 +2107,7 @@ export function PetFriendlyMap() {
               {draftCoordinates ? draftCoordinates.label : 'Tap to set location on map'}
             </Text>
             <Text style={styles.mapPreviewSubtext}>
-              {draftCoordinates ? 'Pinned for this new place' : 'Choose a sample map pin'}
+              {draftCoordinates ? 'Pinned for this new place' : 'You can also keep using the address field only'}
             </Text>
           </Pressable>
           <AppButton label="Add Location" fullWidth onPress={handleAddLocation} />
@@ -2000,37 +2194,26 @@ export function PetFriendlyMap() {
       >
         <Text style={styles.modalDialogTitle}>Set the map pin</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Tap the Google Map to drop a pin, or choose one of the quick presets below.
+          Tap the map to drop a pin or use your current location.
         </Text>
+        <AppButton
+          label="Use Current Location"
+          variant="outline"
+          fullWidth
+          onPress={() => void handleUseCurrentDraftLocation()}
+        />
         <AppMap
           style={styles.mapPickerCanvas}
           markers={mapViewMarkers}
           draftPin={draftPin}
           onMapPress={handleDraftMapPress}
-          showsUserLocation={false}
+          showsUserLocation={true}
         />
         <Text style={styles.mapPickerHelperText}>
           {draftCoordinates
             ? `Selected: ${draftCoordinates.label}`
             : 'Tap anywhere on the map to place your new location pin.'}
         </Text>
-        <View style={styles.dialogStack}>
-          {presetLocations.map((preset) => (
-            <AppButton
-              key={preset.label}
-              label={preset.label}
-              variant={draftCoordinates?.label === preset.label ? 'secondary' : 'outline'}
-              fullWidth
-              onPress={() => {
-                setDraftCoordinates(preset);
-                if (!address.trim()) {
-                  setAddress(preset.address);
-                }
-                setShowLocationPicker(false);
-              }}
-            />
-          ))}
-        </View>
       </AppModal>
     </>
   );
@@ -2070,17 +2253,19 @@ function NotificationRow({
 function ActivityCard({
   activity,
   joined,
+  isOwnActivity,
   onJoin,
   onViewDetails,
 }: {
   activity: ActivityItem;
   joined: boolean;
+  isOwnActivity: boolean;
   onJoin: () => void;
   onViewDetails: () => void;
 }) {
   const participantCount = activity.currentParticipants + (joined ? 1 : 0);
   const [imageError, setImageError] = useState(false);
-  const fallbackDogImage = currentUser.pets[0]?.image || mockPosts[0]?.image || '';
+  const fallbackDogImage = activity.organizerAvatar?.trim() || '';
   const activityImageUri = (activity.image || '').trim();
   const headerImageUri = !imageError && activityImageUri ? activityImageUri : fallbackDogImage;
 
@@ -2109,6 +2294,13 @@ function ActivityCard({
           <Text style={styles.activityOrganizerText}>
             Organized by <Text style={{ fontWeight: '700', color: colors.text }}>{activity.organizer}</Text>
           </Text>
+          {isOwnActivity ? (
+            <Badge
+              label="Posted by you"
+              variant="secondary"
+              style={styles.inlineOwnItemBadge}
+            />
+          ) : null}
         </View>
 
         <Text style={styles.locationDescription}>{activity.description}</Text>
@@ -2150,11 +2342,12 @@ function ActivityCard({
 
         <View style={styles.findActionRow}>
           <AppButton
-            label={joined ? 'Joined' : 'Join Activity'}
+            label={isOwnActivity ? 'Your Activity' : joined ? 'Joined' : 'Join Activity'}
             icon={<CheckCircle size={16} color={colors.white} />}
             variant={joined ? 'secondary' : 'primary'}
             fullWidth
             style={{ flex: 1 }}
+            disabled={isOwnActivity}
             onPress={onJoin}
           />
           <AppButton
@@ -2271,6 +2464,20 @@ const styles = StyleSheet.create({
   titleBarText: {
     ...typography.h3,
     color: colors.text,
+  },
+  emptyStateCard: {
+    margin: spacing.lg,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    alignItems: 'flex-start',
+  },
+  emptyStateTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  emptyStateBody: {
+    ...typography.body,
+    color: colors.textMuted,
   },
   imageGrid: {
     flexDirection: 'row',
@@ -2399,6 +2606,13 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 2,
   },
+  ownItemBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+  },
+  inlineOwnItemBadge: {
+    marginLeft: 'auto',
+  },
   petMetaCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2407,6 +2621,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
+  },
+  buddyPetThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.gray100,
   },
   petMetaTitle: {
     ...typography.bodyStrong,
@@ -2516,6 +2736,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.md,
+  },
+  emptyGalleryPanel: {
+    width: '100%',
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
   },
   galleryTile: {
     width: '47%',

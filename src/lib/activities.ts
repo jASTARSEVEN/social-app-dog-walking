@@ -71,7 +71,7 @@ function distanceLabel(
   lng: number | null,
   createdAt: string,
 ): string {
-  if (lat != null && lng != null) return 'Pinned';
+  if (lat != null && lng != null) return 'Map pinned';
   const t = new Date(createdAt).getTime();
   if (!Number.isNaN(t) && Date.now() - t < 86_400_000) return 'New';
   return 'Local';
@@ -104,6 +104,7 @@ export function activityItemToBuddyPost(item: ActivityItem): BuddyPost {
     id: item.id,
     username: item.organizer,
     userAvatar: item.organizerAvatar,
+    petImage: item.image,
     petName: item.title,
     petBreed: item.type,
     petSize: item.petRequirement,

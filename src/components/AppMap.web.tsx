@@ -1,8 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { DEFAULT_COORDINATE } from '../location';
-import { colors, radius, spacing, typography } from '../theme';
+import { colors, radius, shadows, spacing, typography } from '../theme';
 import type { AppMapProps } from './AppMap.types';
 
 declare global {
@@ -30,6 +36,7 @@ export function AppMap({
   onMarkerPress,
   onMapPress,
   showsUserLocation = true,
+  showZoomControls = false,
 }: AppMapProps) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     webGoogleMapsApiKey ? 'loading' : 'error',
@@ -44,6 +51,7 @@ export function AppMap({
   const mapsRef = useRef<any>(null);
   const clickListenerRef = useRef<any>(null);
   const objectsRef = useRef<any[]>([]);
+  const manualViewportRef = useRef(false);
 
   const fitPoints = useMemo(
     () => [
@@ -82,6 +90,7 @@ export function AppMap({
             mapTypeControl: false,
             streetViewControl: false,
             fullscreenControl: false,
+            zoomControl: !showZoomControls,
             clickableIcons: false,
             gestureHandling: 'greedy',
           });
@@ -102,6 +111,16 @@ export function AppMap({
       isActive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!mapRef.current) {
+      return;
+    }
+
+    mapRef.current.setOptions({
+      zoomControl: !showZoomControls,
+    });
+  }, [showZoomControls]);
 
   useEffect(() => {
     if (!mapRef.current || !mapsRef.current) {
@@ -176,7 +195,6 @@ export function AppMap({
         }),
       );
     }
-
     if (userLocation && showsUserLocation) {
       nextObjects.push(
         new maps.Marker({
@@ -228,6 +246,10 @@ export function AppMap({
 
     objectsRef.current = nextObjects;
 
+    if (manualViewportRef.current && showZoomControls) {
+      return;
+    }
+
     if (fitPoints.length === 0) {
       map.setCenter({
         lat: DEFAULT_COORDINATE.latitude,
@@ -253,7 +275,31 @@ export function AppMap({
       bounds.extend({ lat: point.latitude, lng: point.longitude }),
     );
     map.fitBounds(bounds, 72);
-  }, [draftPin, fitPoints, markers, onMarkerPress, route, showsUserLocation, userLocation]);
+  }, [
+    draftPin,
+    fitPoints,
+    markers,
+    onMarkerPress,
+    route,
+    showZoomControls,
+    showsUserLocation,
+    userLocation,
+  ]);
+
+  const handleZoom = (delta: 1 | -1) => {
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+
+    manualViewportRef.current = true;
+    const currentZoom =
+      typeof map.getZoom === 'function' && Number.isFinite(map.getZoom())
+        ? map.getZoom()
+        : 14;
+    const nextZoom = Math.max(3, Math.min(21, currentZoom + delta));
+    map.setZoom(nextZoom);
+  };
 
   useEffect(() => {
     return () => {
@@ -265,6 +311,27 @@ export function AppMap({
   return (
     <View style={[styles.container, style]}>
       <div ref={mapElementRef} style={styles.domMap as React.CSSProperties} />
+
+      {status === 'ready' && showZoomControls ? (
+        <View pointerEvents="box-none" style={styles.zoomControlsWrap}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom in"
+            style={styles.zoomButton}
+            onPress={() => handleZoom(1)}
+          >
+            <Text style={styles.zoomButtonLabel}>+</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom out"
+            style={styles.zoomButton}
+            onPress={() => handleZoom(-1)}
+          >
+            <Text style={styles.zoomButtonLabel}>-</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {status !== 'ready' ? (
         <View pointerEvents="none" style={styles.overlay}>
@@ -395,6 +462,30 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     minHeight: 180,
+  },
+  zoomControlsWrap: {
+    position: 'absolute',
+    top: spacing.md,
+    right: spacing.md,
+    gap: spacing.sm,
+  },
+  zoomButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    ...shadows.card,
+  },
+  zoomButtonLabel: {
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '700',
+    color: colors.text,
+    marginTop: -2,
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,

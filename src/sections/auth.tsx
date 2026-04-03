@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -22,7 +21,7 @@ import {
   User,
   Users,
 } from 'lucide-react-native';
-import { currentUser, mockPosts } from '../data';
+import { DEFAULT_AVATAR_URI } from '../defaults';
 import { publicUserRowToProfile, type PublicUserRow } from '../lib/authProfile';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { colors, radius, shadows, spacing, typography } from '../theme';
@@ -70,7 +69,6 @@ export function SplashScreen({
   onLogin: () => void;
   onSignup: () => void;
 }) {
-  const spotlightPosts = useMemo(() => mockPosts.slice(0, 3), []);
   const [weeklyDistanceKm, setWeeklyDistanceKm] = useState<number>(0);
 
   useEffect(() => {
@@ -130,7 +128,25 @@ export function SplashScreen({
 
         <View style={styles.collage}>
           <View style={[styles.collageCard, styles.collageCardPrimary]}>
-            <Image source={{ uri: spotlightPosts[0].image }} style={styles.collageImageLarge} resizeMode="cover" />
+            <LinearGradient
+              colors={['#E8F0FF', '#A9C8FF', '#4F7CFF']}
+              style={styles.collageImageLarge}
+            >
+              <View style={styles.collageHeroMetricRow}>
+                <View style={styles.collageHeroMetric}>
+                  <Footprints size={18} color={colors.white} />
+                  <Text style={styles.collageHeroMetricValue}>
+                    {weeklyDistanceKm.toFixed(1)} km
+                  </Text>
+                  <Text style={styles.collageHeroMetricLabel}>Walked this week</Text>
+                </View>
+                <View style={styles.collageHeroMetric}>
+                  <Users size={18} color={colors.white} />
+                  <Text style={styles.collageHeroMetricValue}>Live</Text>
+                  <Text style={styles.collageHeroMetricLabel}>Buddy matching</Text>
+                </View>
+              </View>
+            </LinearGradient>
             <LinearGradient
               colors={['transparent', 'rgba(15, 23, 42, 0.75)']}
               style={styles.collageOverlay}
@@ -159,8 +175,13 @@ export function SplashScreen({
             </Card>
 
             <Card style={styles.collageMiniCard}>
-              <Image source={{ uri: spotlightPosts[1].image }} style={styles.collageImageSmall} resizeMode="cover" />
+              <View style={styles.collageMiniIconWrap}>
+                <MapPin size={18} color={colors.primary} />
+              </View>
               <Text style={styles.collageMiniTitle}>Nearby pet friends</Text>
+              <Text style={styles.collageMiniBody}>
+                As soon as your community starts posting, local buddies and places show up here.
+              </Text>
             </Card>
           </View>
 
@@ -396,7 +417,7 @@ export function SignupScreen({
       full_name: trimmedName,
       username: username.trim(),
       bio: trimmedBio,
-      avatar: currentUser.avatar,
+      avatar: DEFAULT_AVATAR_URI,
       posts: 0,
       followers: 0,
       following: 0,
@@ -882,6 +903,29 @@ const styles = StyleSheet.create({
   collageImageLarge: {
     width: '100%',
     height: '100%',
+    justifyContent: 'flex-start',
+    padding: spacing.lg,
+  },
+  collageHeroMetricRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  collageHeroMetric: {
+    flex: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    gap: 6,
+  },
+  collageHeroMetricValue: {
+    ...typography.bodyStrong,
+    color: colors.white,
+  },
+  collageHeroMetricLabel: {
+    ...typography.caption,
+    color: 'rgba(255,255,255,0.82)',
   },
   collageOverlay: {
     position: 'absolute',
@@ -957,15 +1001,21 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     gap: spacing.sm,
   },
-  collageImageSmall: {
-    width: '100%',
-    height: 90,
-    borderRadius: radius.md,
-    backgroundColor: colors.gray100,
+  collageMiniIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
   },
   collageMiniTitle: {
     ...typography.captionStrong,
     color: colors.text,
+  },
+  collageMiniBody: {
+    ...typography.caption,
+    color: colors.textMuted,
   },
   collageStatsCard: {
     padding: spacing.md,

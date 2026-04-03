@@ -51,6 +51,7 @@ import {
   Avatar,
   Badge,
   Card,
+  InfoBanner,
   InputField,
   ScreenScrollView,
 } from '../ui';
@@ -111,6 +112,9 @@ export function HomeFeed({
     () => posts.filter((p) => !blockedSet.has(p.username)),
     [posts, blockedSet],
   );
+  const emptyFeedMessage = posts.length
+    ? 'There are no visible posts right now. Check back soon for new pet moments.'
+    : 'Share your first pet moment to start building a real Pawchio feed.';
 
   return (
     <ScreenScrollView
@@ -155,20 +159,35 @@ export function HomeFeed({
       </View>
 
       <View style={styles.feedList}>
-        {visiblePosts.map((post) => (
-          <PostCard
-            key={post.id}
-            post={post}
-            viewerAuthUserId={viewerAuthUserId}
-            viewerUsername={viewerUsername}
-            onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
-            onReportPostAuthor={(username) => {
-              setBlockedUsernames((current) =>
-                Array.from(new Set([...current, username])),
-              );
-            }}
-          />
-        ))}
+        {visiblePosts.length ? (
+          visiblePosts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              viewerAuthUserId={viewerAuthUserId}
+              viewerUsername={viewerUsername}
+              onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
+              onReportPostAuthor={(username) => {
+                setBlockedUsernames((current) =>
+                  Array.from(new Set([...current, username])),
+                );
+              }}
+            />
+          ))
+        ) : (
+          <Card style={styles.emptyFeedCard}>
+            <View style={styles.emptyFeedIcon}>
+              <Dog size={26} color={colors.primary} />
+            </View>
+            <Text style={styles.emptyFeedTitle}>Your feed is ready for real posts</Text>
+            <Text style={styles.emptyFeedSubtitle}>{emptyFeedMessage}</Text>
+            <InfoBanner
+              icon={<Footprints size={18} color={colors.primary} />}
+              title="Tip"
+              description="Track a walk or create a post to start filling the home feed with live activity."
+            />
+          </Card>
+        )}
       </View>
     </ScreenScrollView>
   );
@@ -208,18 +227,7 @@ function PostCard({
   const [commentEntries, setCommentEntries] = useState<PostCommentItem[]>(() =>
     post.commentList !== undefined
       ? post.commentList.map((c) => ({ ...c }))
-      : [
-          {
-            id: `${post.id}-comment-1`,
-            author: 'daily_walks',
-            body: `${post.petName} looks so happy here.`,
-          },
-          {
-            id: `${post.id}-comment-2`,
-            author: 'park_pals',
-            body: 'This just made my day.',
-          },
-        ],
+      : [],
   );
 
   const isOwnPost = isViewerPostAuthor(post, viewerAuthUserId, viewerUsername);
@@ -942,18 +950,28 @@ export function CreatePostModal({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.galleryGrid}
         >
-          {mediaOptions.map((image) => (
-            <Pressable
-              key={image}
-              onPress={() => {
-                setSelectedImage(image);
-                setShowGallery(false);
-              }}
-              style={styles.galleryTile}
-            >
-              <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
-            </Pressable>
-          ))}
+          {mediaOptions.length ? (
+            mediaOptions.map((image) => (
+              <Pressable
+                key={image}
+                onPress={() => {
+                  setSelectedImage(image);
+                  setShowGallery(false);
+                }}
+                style={styles.galleryTile}
+              >
+                <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+              </Pressable>
+            ))
+          ) : (
+            <View style={styles.emptyGalleryState}>
+              <Dog size={22} color={colors.primary} />
+              <Text style={styles.emptyGalleryTitle}>No saved images yet</Text>
+              <Text style={styles.emptyGallerySubtitle}>
+                Add a pet photo to your profile first, or share a text-only post for now.
+              </Text>
+            </View>
+          )}
         </ScrollView>
       </AppModal>
     </>
@@ -1188,6 +1206,28 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingBottom: spacing.lg,
   },
+  emptyFeedCard: {
+    marginHorizontal: spacing.lg,
+    gap: spacing.md,
+    padding: spacing.lg,
+    alignItems: 'flex-start',
+  },
+  emptyFeedIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
+  },
+  emptyFeedTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  emptyFeedSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
   postCard: {
     marginHorizontal: spacing.lg,
     borderWidth: 0,
@@ -1349,6 +1389,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
+  },
+  emptyGalleryState: {
+    width: '100%',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
+  },
+  emptyGalleryTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  emptyGallerySubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: 'center',
   },
   galleryTile: {
     width: '47%',

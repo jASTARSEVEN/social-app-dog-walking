@@ -19,4 +19,5 @@ export interface AppMapProps {
   onMarkerPress?: (markerId: string) => void;
   onMapPress?: (coordinate: Coordinate) => void;
   showsUserLocation?: boolean;
+  showZoomControls?: boolean;
 }

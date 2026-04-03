@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, {
   MapPressEvent,
   Marker,
   Polyline,
   PROVIDER_GOOGLE,
+  Region,
 } from 'react-native-maps';
 import { buildRegionFromCoordinates, DEFAULT_COORDINATE } from '../location';
-import { colors, radius } from '../theme';
+import { colors, radius, shadows, spacing } from '../theme';
 import type { AppMapProps } from './AppMap.types';
 
 export function AppMap({
@@ -19,8 +20,11 @@ export function AppMap({
   onMarkerPress,
   onMapPress,
   showsUserLocation = true,
+  showZoomControls = false,
 }: AppMapProps) {
   const mapRef = useRef<MapView | null>(null);
+  const currentRegionRef = useRef<Region | null>(null);
+  const manualViewportRef = useRef(false);
   const region = useMemo(() => {
     const points = [
       ...(userLocation ? [userLocation] : []),
@@ -31,6 +35,12 @@ export function AppMap({
 
     return buildRegionFromCoordinates(points.length ? points : [DEFAULT_COORDINATE]);
   }, [draftPin, markers, route, userLocation]);
+
+  useEffect(() => {
+    if (!currentRegionRef.current) {
+      currentRegionRef.current = region;
+    }
+  }, [region]);
 
   const fitPoints = useMemo(
     () => [
@@ -47,8 +57,14 @@ export function AppMap({
       return;
     }
 
+    if (manualViewportRef.current && showZoomControls) {
+      return;
+    }
+
     if (fitPoints.length === 1) {
-      mapRef.current.animateToRegion(buildRegionFromCoordinates(fitPoints), 300);
+      const nextRegion = buildRegionFromCoordinates(fitPoints);
+      currentRegionRef.current = nextRegion;
+      mapRef.current.animateToRegion(nextRegion, 300);
       return;
     }
 
@@ -61,7 +77,31 @@ export function AppMap({
         left: 56,
       },
     });
-  }, [fitPoints]);
+  }, [fitPoints, showZoomControls]);
+
+  const handleZoom = (direction: 'in' | 'out') => {
+    const baseRegion = currentRegionRef.current ?? region;
+    if (!mapRef.current || !baseRegion) {
+      return;
+    }
+
+    manualViewportRef.current = true;
+    const zoomFactor = direction === 'in' ? 0.5 : 2;
+    const nextRegion: Region = {
+      ...baseRegion,
+      latitudeDelta: Math.min(
+        120,
+        Math.max(0.0008, baseRegion.latitudeDelta * zoomFactor),
+      ),
+      longitudeDelta: Math.min(
+        120,
+        Math.max(0.0008, baseRegion.longitudeDelta * zoomFactor),
+      ),
+    };
+
+    currentRegionRef.current = nextRegion;
+    mapRef.current.animateToRegion(nextRegion, 180);
+  };
 
   const nativeGoogleProvider =
     Platform.OS === 'android'
@@ -86,6 +126,9 @@ export function AppMap({
         showsUserLocation={showsUserLocation}
         showsMyLocationButton
         showsCompass
+        onRegionChangeComplete={(nextRegion) => {
+          currentRegionRef.current = nextRegion;
+        }}
         onPress={
           onMapPress
             ? (event: MapPressEvent) =>
@@ -120,6 +163,27 @@ export function AppMap({
           <Polyline coordinates={route} strokeColor={colors.primary} strokeWidth={4} />
         ) : null}
       </MapView>
+
+      {showZoomControls ? (
+        <View pointerEvents="box-none" style={styles.zoomControlsWrap}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom in"
+            style={styles.zoomButton}
+            onPress={() => handleZoom('in')}
+          >
+            <Text style={styles.zoomButtonLabel}>+</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom out"
+            style={styles.zoomButton}
+            onPress={() => handleZoom('out')}
+          >
+            <Text style={styles.zoomButtonLabel}>-</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -129,5 +193,29 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: radius.xl,
     backgroundColor: '#DDEAFE',
+  },
+  zoomControlsWrap: {
+    position: 'absolute',
+    top: spacing.md,
+    right: spacing.md,
+    gap: spacing.sm,
+  },
+  zoomButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    ...shadows.card,
+  },
+  zoomButtonLabel: {
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '700',
+    color: colors.text,
+    marginTop: -2,
   },
 });

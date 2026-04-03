@@ -3,8 +3,16 @@ import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { showAppNotice } from './actions';
-import { currentUser, getProfileData, mockPosts } from './data';
-import { publicUserRowToProfile, type PublicUserRow } from './lib/authProfile';
+import {
+  createEmptyUserProfile,
+  createFallbackPublicProfile,
+  uniqueImageUris,
+} from './defaults';
+import {
+  fetchUserProfileByUsername,
+  publicUserRowToProfile,
+  type PublicUserRow,
+} from './lib/authProfile';
 import { fetchPostsFromSupabase, insertPostToSupabase } from './lib/posts';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
@@ -44,9 +52,7 @@ export default function PawchioApp() {
   const [isPreparingEntry, setIsPreparingEntry] = useState(true);
   const [showLaunchSplash, setShowLaunchSplash] = useState(false);
   const [persistAuthSession, setPersistAuthSession] = useState(false);
-  const [feedPosts, setFeedPosts] = useState<Post[]>(() =>
-    isSupabaseConfigured ? [] : mockPosts,
-  );
+  const [feedPosts, setFeedPosts] = useState<Post[]>([]);
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showWalkingTracker, setShowWalkingTracker] = useState(false);
@@ -55,7 +61,12 @@ export default function PawchioApp() {
     username: string;
     avatar: string;
   } | null>(null);
-  const [userProfile, setUserProfile] = useState<UserProfile>(currentUser);
+  const [userProfile, setUserProfile] = useState<UserProfile>(() =>
+    createEmptyUserProfile(),
+  );
+  const [viewedUserProfile, setViewedUserProfile] = useState<UserProfile | null>(
+    null,
+  );
   const [supabaseAuthUserId, setSupabaseAuthUserId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -231,14 +242,41 @@ export default function PawchioApp() {
     };
   }, [entryStage]);
 
-  const viewedUserProfile = useMemo(() => {
-    if (!viewingProfile) return null;
-    const profile = getProfileData(viewingProfile.username);
-    return {
-      ...profile,
-      avatar: viewingProfile.avatar || profile.avatar,
+  useEffect(() => {
+    if (!viewingProfile) {
+      setViewedUserProfile(null);
+      return;
+    }
+
+    const fallbackProfile = createFallbackPublicProfile({
+      username: viewingProfile.username,
+      avatar: viewingProfile.avatar,
+      posts: feedPosts.filter((post) => post.username === viewingProfile.username).length,
+    });
+    setViewedUserProfile(fallbackProfile);
+
+    if (!isSupabaseConfigured) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      const result = await fetchUserProfileByUsername(viewingProfile.username);
+      if (cancelled || !result.ok) {
+        return;
+      }
+
+      setViewedUserProfile({
+        ...result.profile,
+        avatar: result.profile.avatar || viewingProfile.avatar || fallbackProfile.avatar,
+      });
+    })();
+
+    return () => {
+      cancelled = true;
     };
-  }, [viewingProfile]);
+  }, [feedPosts, viewingProfile]);
 
   const handleTabChange = (tab: BottomTab | 'create') => {
     if (tab === 'create') {
@@ -343,13 +381,14 @@ export default function PawchioApp() {
     void clearStoredSession();
     setPersistAuthSession(false);
     setEntryStage('login');
-    setFeedPosts(isSupabaseConfigured ? [] : mockPosts);
+    setFeedPosts([]);
     setActiveTab('home');
     setShowCreateModal(false);
     setShowWalkingTracker(false);
     setShowEditProfile(false);
     setViewingProfile(null);
-    setUserProfile(currentUser);
+    setViewedUserProfile(null);
+    setUserProfile(createEmptyUserProfile());
   };
 
   const handleShareWalkToFeed = (summary: string) => {
@@ -366,13 +405,11 @@ export default function PawchioApp() {
 
   const mediaOptions = useMemo(
     () =>
-      Array.from(
-        new Set([
-          userProfile.avatar,
-          ...userProfile.pets.map((pet) => pet.image),
-          ...feedPosts.slice(0, 8).map((post) => post.image),
-        ]),
-      ),
+      uniqueImageUris([
+        userProfile.avatar,
+        ...userProfile.pets.map((pet) => pet.image),
+        ...feedPosts.slice(0, 8).map((post) => post.image),
+      ]),
     [feedPosts, userProfile],
   );
 
@@ -425,7 +462,7 @@ export default function PawchioApp() {
       case 'find':
         return <FindPage viewerProfile={userProfile} />;
       case 'map':
-        return <PetFriendlyMap />;
+        return <PetFriendlyMap viewerProfile={userProfile} />;
       case 'search':
         return <SearchTab posts={feedPosts} onBack={() => setActiveTab('home')} />;
       case 'notifications':
