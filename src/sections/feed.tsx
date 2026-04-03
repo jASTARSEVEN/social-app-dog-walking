@@ -75,7 +75,10 @@ export function HomeFeed({
   onOpenNotifications: () => void;
 }) {
   const collapseProgress = useRef(new Animated.Value(0)).current;
+  const floatingWalkingVisibleRef = useRef(false);
   const [blockedUsernames, setBlockedUsernames] = useState<string[]>([]);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [showFloatingWalking, setShowFloatingWalking] = useState(false);
   const [walkStatsKm, setWalkStatsKm] = useState({
     todayDistanceKm: 0,
     lifetimeDistanceKm: 0,
@@ -86,6 +89,12 @@ export function HomeFeed({
     const currentScrollY = event.nativeEvent.contentOffset.y;
     const nextProgress = Math.min(Math.max(currentScrollY / 56, 0), 1);
     collapseProgress.setValue(nextProgress);
+
+    const shouldShowFloating = currentScrollY > 12;
+    if (floatingWalkingVisibleRef.current !== shouldShowFloating) {
+      floatingWalkingVisibleRef.current = shouldShowFloating;
+      setShowFloatingWalking(shouldShowFloating);
+    }
   };
 
   useEffect(() => {
@@ -115,38 +124,130 @@ export function HomeFeed({
   const emptyFeedMessage = posts.length
     ? 'There are no visible posts right now. Check back soon for new pet moments.'
     : 'Share your first pet moment to start building a real Pawchio feed.';
+  const inlineWalkingOpacity = collapseProgress.interpolate({
+    inputRange: [0, 0.25, 0.8, 1],
+    outputRange: [1, 1, 0, 0],
+    extrapolate: 'clamp',
+  });
+  const inlineWalkingTranslateY = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -18],
+    extrapolate: 'clamp',
+  });
+  const floatingWalkingOpacity = collapseProgress.interpolate({
+    inputRange: [0, 0.18, 0.5, 1],
+    outputRange: [0, 0, 1, 1],
+    extrapolate: 'clamp',
+  });
+  const floatingWalkingTranslateY = collapseProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [8, 0],
+    extrapolate: 'clamp',
+  });
 
   return (
-    <ScreenScrollView
-      backgroundColor={colors.background}
-      stickyHeaderIndices={[1]}
-      onScroll={handleScroll}
-      contentContainerStyle={{ paddingTop: 0 }}
-    >
-      <View style={styles.headerSticky}>
-        <View style={styles.homeHeader}>
-          <View style={styles.homeBrand}>
-            <Dog size={26} color={colors.primary} />
-            <Text style={styles.homeBrandTitle}>Pawchio</Text>
-          </View>
-          <View style={styles.homeHeaderActions}>
-            <AppButton
-              variant="ghost"
-              size="icon"
-              icon={<Search size={20} color={colors.text} />}
-              onPress={onOpenSearch}
-            />
-            <AppButton
-              variant="ghost"
-              size="icon"
-              icon={<Bell size={20} color={colors.text} />}
-              onPress={onOpenNotifications}
-            />
+    <View style={styles.feedRoot}>
+      <ScreenScrollView
+        backgroundColor={colors.background}
+        stickyHeaderIndices={[0]}
+        onScroll={handleScroll}
+        contentContainerStyle={{ paddingTop: 0 }}
+      >
+        <View
+          style={styles.headerSticky}
+          onLayout={(event) => {
+            const nextHeight = event.nativeEvent.layout.height;
+            if (nextHeight !== headerHeight) {
+              setHeaderHeight(nextHeight);
+            }
+          }}
+        >
+          <View style={styles.homeHeader}>
+            <View style={styles.homeBrand}>
+              <Dog size={26} color={colors.primary} />
+              <Text style={styles.homeBrandTitle}>Pawchio</Text>
+            </View>
+            <View style={styles.homeHeaderActions}>
+              <AppButton
+                variant="ghost"
+                size="icon"
+                icon={<Search size={20} color={colors.text} />}
+                onPress={onOpenSearch}
+              />
+              <AppButton
+                variant="ghost"
+                size="icon"
+                icon={<Bell size={20} color={colors.text} />}
+                onPress={onOpenNotifications}
+              />
+            </View>
           </View>
         </View>
-      </View>
 
-      <View style={styles.walkingSticky}>
+        <Animated.View
+          style={[
+            styles.walkingSection,
+            {
+              opacity: inlineWalkingOpacity,
+              transform: [{ translateY: inlineWalkingTranslateY }],
+            },
+          ]}
+        >
+          <CompactWalkingBar
+            todayDistance={walkStatsKm.todayDistanceKm}
+            lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
+            weeklyProgress={walkStatsKm.weeklyProgressKm}
+            weeklyGoal={25}
+            recentBadges={['🏃', '⚡', '🔥']}
+            collapseProgress={collapseProgress}
+            onPress={onExpandWalking}
+          />
+        </Animated.View>
+
+        <View style={styles.feedList}>
+          {visiblePosts.length ? (
+            visiblePosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                viewerAuthUserId={viewerAuthUserId}
+                viewerUsername={viewerUsername}
+                onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
+                onReportPostAuthor={(username) => {
+                  setBlockedUsernames((current) =>
+                    Array.from(new Set([...current, username])),
+                  );
+                }}
+              />
+            ))
+          ) : (
+            <Card style={styles.emptyFeedCard}>
+              <View style={styles.emptyFeedIcon}>
+                <Dog size={26} color={colors.primary} />
+              </View>
+              <Text style={styles.emptyFeedTitle}>Your feed is ready for real posts</Text>
+              <Text style={styles.emptyFeedSubtitle}>{emptyFeedMessage}</Text>
+              <InfoBanner
+                icon={<Footprints size={18} color={colors.primary} />}
+                title="Tip"
+                description="Track a walk or create a post to start filling the home feed with live activity."
+              />
+            </Card>
+          )}
+        </View>
+      </ScreenScrollView>
+
+      <Animated.View
+        pointerEvents={showFloatingWalking ? 'auto' : 'none'}
+        style={[
+          styles.floatingWalkingShell,
+          {
+            top: headerHeight,
+            opacity: floatingWalkingOpacity,
+            transform: [{ translateY: floatingWalkingTranslateY }],
+          },
+        ]}
+      >
         <CompactWalkingBar
           todayDistance={walkStatsKm.todayDistanceKm}
           lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
@@ -156,40 +257,8 @@ export function HomeFeed({
           collapseProgress={collapseProgress}
           onPress={onExpandWalking}
         />
-      </View>
-
-      <View style={styles.feedList}>
-        {visiblePosts.length ? (
-          visiblePosts.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              viewerAuthUserId={viewerAuthUserId}
-              viewerUsername={viewerUsername}
-              onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
-              onReportPostAuthor={(username) => {
-                setBlockedUsernames((current) =>
-                  Array.from(new Set([...current, username])),
-                );
-              }}
-            />
-          ))
-        ) : (
-          <Card style={styles.emptyFeedCard}>
-            <View style={styles.emptyFeedIcon}>
-              <Dog size={26} color={colors.primary} />
-            </View>
-            <Text style={styles.emptyFeedTitle}>Your feed is ready for real posts</Text>
-            <Text style={styles.emptyFeedSubtitle}>{emptyFeedMessage}</Text>
-            <InfoBanner
-              icon={<Footprints size={18} color={colors.primary} />}
-              title="Tip"
-              description="Track a walk or create a post to start filling the home feed with live activity."
-            />
-          </Card>
-        )}
-      </View>
-    </ScreenScrollView>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -231,6 +300,7 @@ function PostCard({
   );
 
   const isOwnPost = isViewerPostAuthor(post, viewerAuthUserId, viewerUsername);
+  const postImageUri = post.image.trim();
 
   const viewerHasCommented =
     Boolean(viewerAuthUserId) &&
@@ -341,7 +411,14 @@ function PostCard({
           />
         </View>
 
-        <Image source={{ uri: post.image }} style={styles.postImage} resizeMode="cover" />
+        {postImageUri ? (
+          <Image source={{ uri: postImageUri }} style={styles.postImage} resizeMode="cover" />
+        ) : (
+          <View style={[styles.postImage, styles.postImagePlaceholder]}>
+            <Dog size={28} color={colors.textSoft} />
+            <Text style={styles.postImagePlaceholderText}>No photo attached</Text>
+          </View>
+        )}
 
         <View style={styles.postBody}>
           <View style={styles.postActionRow}>
@@ -1039,8 +1116,12 @@ export function BottomNav({
 }
 
 const styles = StyleSheet.create({
+  feedRoot: {
+    flex: 1,
+  },
   headerSticky: {
     backgroundColor: colors.surface,
+    zIndex: 3,
   },
   homeHeader: {
     backgroundColor: colors.surface,
@@ -1068,10 +1149,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
-  walkingSticky: {
+  walkingSection: {
     backgroundColor: colors.surface,
     paddingTop: 6,
     paddingBottom: 10,
+  },
+  floatingWalkingShell: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    backgroundColor: colors.surface,
+    paddingTop: 6,
+    paddingBottom: 10,
+    zIndex: 2,
   },
   walkingCard: {
     marginHorizontal: spacing.lg,
@@ -1259,6 +1349,16 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 1,
     backgroundColor: colors.gray100,
+  },
+  postImagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceMuted,
+  },
+  postImagePlaceholderText: {
+    ...typography.body,
+    color: colors.textSoft,
   },
   postBody: {
     paddingHorizontal: spacing.lg,

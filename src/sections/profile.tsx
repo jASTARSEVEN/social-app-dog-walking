@@ -701,12 +701,11 @@ export function EditProfile({
         ...current.pets,
         {
           id: `${Date.now()}`,
-          name: 'New Pet',
-          breed: 'Breed',
-          age: '1 year',
-          image:
-            'https://images.unsplash.com/photo-1548199973-03cce0bbc87b?w=300&h=300&fit=crop',
-          bio: 'Tell everyone about your new friend.',
+          name: '',
+          breed: '',
+          age: '',
+          image: '',
+          bio: '',
         },
       ],
     }));
@@ -842,7 +841,13 @@ export function EditProfile({
                       onPress={() => setPetPhotoTargetId(pet.id)}
                       style={styles.petPhotoButton}
                     >
-                      <Image source={{ uri: pet.image }} style={styles.petEditorImage} resizeMode="cover" />
+                      {pet.image.trim() ? (
+                        <Image source={{ uri: pet.image }} style={styles.petEditorImage} resizeMode="cover" />
+                      ) : (
+                        <View style={[styles.petEditorImage, styles.petEditorImagePlaceholder]}>
+                          <Dog size={22} color={colors.textSoft} />
+                        </View>
+                      )}
                       <View style={styles.petCameraButton}>
                         <Camera size={14} color={colors.white} />
                       </View>
@@ -935,7 +940,9 @@ export function EditProfile({
         presentation="center"
       >
         <Text style={styles.dialogTitle}>
-          {petPhotoTarget ? `Choose a photo for ${petPhotoTarget.name}` : 'Choose a pet photo'}
+          {petPhotoTarget?.name.trim()
+            ? `Choose a photo for ${petPhotoTarget.name}`
+            : 'Choose a pet photo'}
         </Text>
         <Text style={styles.dialogSubtitle}>
           Upload from your device or pick one of your current Pawchio images.
@@ -1177,7 +1184,13 @@ export function ProfileGrid({
             style={styles.profileGridItem}
             onPress={() => setSelectedPost(post)}
           >
-            <Image source={{ uri: post.image }} style={styles.profileGridImage} resizeMode="cover" />
+            {post.image.trim() ? (
+              <Image source={{ uri: post.image }} style={styles.profileGridImage} resizeMode="cover" />
+            ) : (
+              <View style={[styles.profileGridImage, styles.profileGridPlaceholder]}>
+                <Dog size={22} color={colors.textSoft} />
+              </View>
+            )}
           </Pressable>
         ))}
       </View>
@@ -1189,11 +1202,18 @@ export function ProfileGrid({
       >
         {selectedPost ? (
           <View style={{ gap: spacing.md }}>
-            <Image
-              source={{ uri: selectedPost.image }}
-              style={styles.selectedPostImage}
-              resizeMode="cover"
-            />
+            {selectedPost.image.trim() ? (
+              <Image
+                source={{ uri: selectedPost.image }}
+                style={styles.selectedPostImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.selectedPostImage, styles.selectedPostImagePlaceholder]}>
+                <Dog size={30} color={colors.textSoft} />
+                <Text style={styles.selectedPostPlaceholderText}>No photo attached</Text>
+              </View>
+            )}
             <Text style={styles.dialogTitle}>{selectedPost.petName}</Text>
             <Text style={styles.dialogSubtitle}>
               {selectedPost.username}: {selectedPost.caption}
@@ -1227,19 +1247,30 @@ export function ProfileGrid({
 }
 
 function PetCard({ pet }: { pet: Pet }) {
+  const petName = pet.name.trim() || 'Unnamed pet';
+  const petBreed = pet.breed.trim() || 'Breed not added';
+  const petAge = pet.age.trim();
+  const petBio = pet.bio.trim() || 'No pet bio yet.';
+
   return (
     <Card style={styles.petCard}>
-      <Image source={{ uri: pet.image }} style={styles.petImage} resizeMode="cover" />
+      {pet.image.trim() ? (
+        <Image source={{ uri: pet.image }} style={styles.petImage} resizeMode="cover" />
+      ) : (
+        <View style={[styles.petImage, styles.petImagePlaceholder]}>
+          <Dog size={28} color={colors.textSoft} />
+        </View>
+      )}
       <View style={styles.petBody}>
         <View style={styles.petHeader}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.petName}>{pet.name}</Text>
-            <Text style={styles.petBreed}>{pet.breed}</Text>
+            <Text style={styles.petName}>{petName}</Text>
+            <Text style={styles.petBreed}>{petBreed}</Text>
           </View>
-          <Badge label={pet.age} variant="primary" />
+          {petAge ? <Badge label={petAge} variant="primary" /> : null}
         </View>
         <Text style={styles.petBio} numberOfLines={2}>
-          {pet.bio}
+          {petBio}
         </Text>
       </View>
     </Card>
@@ -1482,6 +1513,13 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     backgroundColor: colors.gray100,
   },
+  petImagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
   petBody: {
     padding: spacing.md,
     gap: 6,
@@ -1538,6 +1576,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
+    marginTop: spacing.md,
   },
   galleryEmptyState: {
     width: '100%',
@@ -1565,6 +1604,16 @@ const styles = StyleSheet.create({
     height: 240,
     borderRadius: radius.lg,
     backgroundColor: colors.gray100,
+  },
+  selectedPostImagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceMuted,
+  },
+  selectedPostPlaceholderText: {
+    ...typography.body,
+    color: colors.textSoft,
   },
   eduScroll: {
     gap: spacing.md,
@@ -1796,6 +1845,11 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: colors.gray100,
   },
+  profileGridPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
   editTopBar: {
     backgroundColor: colors.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -1893,6 +1947,14 @@ const styles = StyleSheet.create({
     height: 68,
     borderRadius: radius.md,
     backgroundColor: colors.gray100,
+  },
+  petEditorImagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderStyle: 'dashed',
+    backgroundColor: colors.surfaceMuted,
   },
   petCameraButton: {
     position: 'absolute',

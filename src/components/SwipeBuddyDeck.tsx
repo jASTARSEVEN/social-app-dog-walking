@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Heart, MapPin, X } from 'lucide-react-native';
+import { Dog, Heart, MapPin, X } from 'lucide-react-native';
 import { BuddyPost } from '../types';
 import { colors, radius, spacing, typography } from '../theme';
 import { AppButton, Avatar, Badge } from '../ui';
@@ -143,7 +143,13 @@ export function SwipeBuddyDeck({
             <View style={styles.splitRight}>
               <Text style={styles.splitEyebrow}>Dog</Text>
               <View style={styles.petImageWrap}>
-                <Image source={{ uri: petUri }} style={styles.petImage} resizeMode="cover" />
+                {petUri ? (
+                  <Image source={{ uri: petUri }} style={styles.petImage} resizeMode="cover" />
+                ) : (
+                  <View style={[styles.petImage, styles.petImagePlaceholder]}>
+                    <Dog size={28} color={colors.textSoft} />
+                  </View>
+                )}
               </View>
               <Text style={styles.petName} numberOfLines={1}>
                 {top.petName}
@@ -305,6 +311,11 @@ const styles = StyleSheet.create({
   petImage: {
     width: '100%',
     height: '100%',
+  },
+  petImagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
   },
   personName: {
     ...typography.bodyStrong,

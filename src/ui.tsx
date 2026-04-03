@@ -634,12 +634,27 @@ export function AppModal({
   onClose,
   children,
   presentation = 'sheet',
+  scrollable = false,
 }: {
   visible: boolean;
   onClose: () => void;
   children: ReactNode;
   presentation?: 'sheet' | 'center';
+  scrollable?: boolean;
 }) {
+  const modalCard = (
+    <Pressable
+      onPress={(event) => event.stopPropagation()}
+      style={[
+        styles.modalCard,
+        presentation === 'sheet' ? styles.modalSheet : styles.modalCenter,
+      ]}
+    >
+      {presentation === 'sheet' ? <View style={styles.modalHandle} /> : null}
+      {children}
+    </Pressable>
+  );
+
   return (
     <Modal
       visible={visible}
@@ -647,22 +662,36 @@ export function AppModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable
-          onPress={(event) => event.stopPropagation()}
-          style={[
-            styles.modalCard,
-            presentation === 'sheet'
-              ? styles.modalSheet
-              : styles.modalCenter,
-          ]}
-        >
-          {presentation === 'sheet' ? (
-            <View style={styles.modalHandle} />
-          ) : null}
-          {children}
-        </Pressable>
-      </Pressable>
+      <View style={styles.modalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        {scrollable ? (
+          <ScrollView
+            style={styles.modalScrollViewport}
+            contentContainerStyle={[
+              styles.modalScrollViewportContent,
+              presentation === 'sheet'
+                ? styles.modalScrollViewportContentSheet
+                : styles.modalScrollViewportContentCenter,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {modalCard}
+          </ScrollView>
+        ) : (
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.modalViewport,
+              presentation === 'sheet'
+                ? styles.modalViewportSheet
+                : styles.modalViewportCenter,
+            ]}
+          >
+            {modalCard}
+          </View>
+        )}
+      </View>
     </Modal>
   );
 }
@@ -1238,9 +1267,31 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
+  },
+  modalViewport: {
+    flex: 1,
+    width: '100%',
+  },
+  modalViewportSheet: {
+    justifyContent: 'flex-end',
+  },
+  modalViewportCenter: {
+    justifyContent: 'center',
+  },
+  modalScrollViewport: {
+    flex: 1,
+    width: '100%',
+  },
+  modalScrollViewportContent: {
+    flexGrow: 1,
+  },
+  modalScrollViewportContentSheet: {
+    justifyContent: 'flex-end',
+  },
+  modalScrollViewportContentCenter: {
+    justifyContent: 'center',
   },
   modalCard: {
     width: '100%',

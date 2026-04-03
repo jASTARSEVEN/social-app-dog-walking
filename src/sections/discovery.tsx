@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import {
   Image,
   Pressable,
@@ -13,6 +14,8 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle,
+  ChevronLeft,
+  ChevronRight,
   Compass,
   Dog,
   Droplets,
@@ -27,6 +30,7 @@ import {
   Trees,
   Users,
   Utensils,
+  X,
 } from 'lucide-react-native';
 import {
   copyTextToClipboard,
@@ -89,17 +93,81 @@ import {
 
 const EVENT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function normalizeEventDateInput(value: string) {
-  const digitsOnly = value.replace(/\D/g, '').slice(0, 8);
-  const year = digitsOnly.slice(0, 4);
-  const month = digitsOnly.slice(4, 6);
-  const day = digitsOnly.slice(6, 8);
-
-  return [year, month, day].filter(Boolean).join('-');
-}
-
 function getStartOfLocalDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function getStartOfLocalMonth(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function addMonths(date: Date, amount: number) {
+  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
+}
+
+function parseEventDate(value: string) {
+  const trimmedValue = value.trim();
+  const match = EVENT_DATE_PATTERN.exec(trimmedValue);
+  if (!match) {
+    return null;
+  }
+
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const parsedDate = new Date(year, month - 1, day);
+
+  if (
+    parsedDate.getFullYear() !== year ||
+    parsedDate.getMonth() !== month - 1 ||
+    parsedDate.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return getStartOfLocalDay(parsedDate);
+}
+
+function formatEventDateValue(date: Date) {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, '0');
+  const day = `${date.getDate()}`.padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatEventDateLabel(value: string) {
+  const parsedDate = parseEventDate(value);
+  if (!parsedDate) {
+    return 'YYYY-MM-DD';
+  }
+
+  return parsedDate.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function buildCalendarDays(monthCursor: Date) {
+  const monthStart = getStartOfLocalMonth(monthCursor);
+  const calendarStart = new Date(monthStart);
+  calendarStart.setDate(monthStart.getDate() - monthStart.getDay());
+  const today = getStartOfLocalDay(new Date());
+
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(calendarStart);
+    date.setDate(calendarStart.getDate() + index);
+    const normalizedDate = getStartOfLocalDay(date);
+
+    return {
+      key: formatEventDateValue(normalizedDate),
+      date: normalizedDate,
+      label: `${normalizedDate.getDate()}`,
+      isCurrentMonth: normalizedDate.getMonth() === monthCursor.getMonth(),
+      isDisabled: normalizedDate.getTime() < today.getTime(),
+    };
+  });
 }
 
 function getEventDateError(value: string) {
@@ -164,6 +232,52 @@ function buildGalleryImages(viewerProfile: UserProfile) {
   ]);
 }
 
+async function pickImageFromDevice() {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    showAppNotice(
+      'Photo access needed',
+      permission.canAskAgain
+        ? 'Allow Pawchio to access your photo library so you can upload pictures.'
+        : 'Enable photo library access in your device settings to upload pictures.',
+    );
+    return null;
+  }
+
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: 'images',
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.7,
+    base64: true,
+  });
+
+  if (result.canceled || !result.assets?.length) {
+    return null;
+  }
+
+  const asset = result.assets[0];
+  const mimeType =
+    asset.mimeType && asset.mimeType.startsWith('image/')
+      ? asset.mimeType
+      : 'image/jpeg';
+
+  if (asset.base64?.trim()) {
+    return `data:${mimeType};base64,${asset.base64}`;
+  }
+
+  const localUri = asset.uri?.trim();
+  if (!localUri) {
+    showAppNotice(
+      'Could not use image',
+      'The selected image did not include a usable file path.',
+    );
+    return null;
+  }
+
+  return localUri;
+}
+
 export function SearchTab({
   posts,
   onBack,
@@ -211,7 +325,13 @@ export function SearchTab({
               style={styles.imageGridTile}
               onPress={() => setSelectedPost(post)}
             >
-              <Image source={{ uri: post.image }} style={styles.imageGridImage} resizeMode="cover" />
+              {post.image.trim() ? (
+                <Image source={{ uri: post.image }} style={styles.imageGridImage} resizeMode="cover" />
+              ) : (
+                <View style={[styles.imageGridImage, styles.imageGridPlaceholder]}>
+                  <Dog size={22} color={colors.textSoft} />
+                </View>
+              )}
             </Pressable>
           ))}
         </View>
@@ -232,11 +352,18 @@ export function SearchTab({
       >
         {selectedPost ? (
           <View style={{ gap: spacing.md }}>
-            <Image
-              source={{ uri: selectedPost.image }}
-              style={styles.selectedPreviewImage}
-              resizeMode="cover"
-            />
+            {selectedPost.image.trim() ? (
+              <Image
+                source={{ uri: selectedPost.image }}
+                style={styles.selectedPreviewImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.selectedPreviewImage, styles.selectedPreviewPlaceholder]}>
+                <Dog size={30} color={colors.textSoft} />
+                <Text style={styles.selectedPreviewPlaceholderText}>No photo attached</Text>
+              </View>
+            )}
             <Text style={styles.modalDialogTitle}>{selectedPost.petName}</Text>
             <Text style={styles.modalDialogSubtitle}>
               {selectedPost.username}: {selectedPost.caption}
@@ -1101,6 +1228,13 @@ function PostBuddySearchTab({
     resetForm();
   };
 
+  const handlePickPhotoFromDevice = async () => {
+    const nextImage = await pickImageFromDevice();
+    if (!nextImage) return;
+    setSelectedPhoto(nextImage);
+    setShowPhotoPicker(false);
+  };
+
   return (
     <>
       <View style={styles.formScreen}>
@@ -1278,10 +1412,26 @@ function PostBuddySearchTab({
         onClose={() => setShowPhotoPicker(false)}
         presentation="center"
       >
-        <Text style={styles.modalDialogTitle}>Choose a pet photo</Text>
-        <Text style={styles.modalDialogSubtitle}>
-          Pick one of your current Pawchio images to pair with this buddy post.
-        </Text>
+        <View style={styles.modalDialogHeader}>
+          <View style={styles.modalDialogHeaderContent}>
+            <Text style={styles.modalDialogTitle}>Choose a pet photo</Text>
+            <Text style={styles.modalDialogSubtitle}>
+              Upload from your device or pick one of your current Pawchio images.
+            </Text>
+          </View>
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<X size={18} color={colors.textMuted} />}
+            onPress={() => setShowPhotoPicker(false)}
+          />
+        </View>
+        <AppButton
+          label="Upload from device"
+          variant="outline"
+          fullWidth
+          onPress={() => void handlePickPhotoFromDevice()}
+        />
         <ScrollView
           style={{ maxHeight: 360 }}
           showsVerticalScrollIndicator={false}
@@ -1303,7 +1453,7 @@ function PostBuddySearchTab({
           ) : (
             <View style={styles.emptyGalleryPanel}>
               <Text style={styles.emptyStateBody}>
-                Add a profile or pet photo first if you want to attach one here.
+                Upload a photo from your device or reuse one of your existing Pawchio images.
               </Text>
             </View>
           )}
@@ -1456,6 +1606,13 @@ function PostActivityTab({
     isPublic,
   });
 
+  const handlePickPhotoFromDevice = async () => {
+    const nextImage = await pickImageFromDevice();
+    if (!nextImage) return;
+    setSelectedPhoto(nextImage);
+    setShowPhotoPicker(false);
+  };
+
   const handleSaveDraft = async () => {
     if (isSupabaseConfigured) {
       const result = await insertCommunityActivityToSupabase(buildSupabasePayload('draft'));
@@ -1570,16 +1727,13 @@ function PostActivityTab({
 
         <View style={styles.formTwoCol}>
           <View style={{ flex: 1 }}>
-            <InputField
+            <DatePickerField
               label="Date *"
               value={date}
-              onChangeText={(nextValue) => {
-                setDate(normalizeEventDateInput(nextValue));
+              onChange={(nextValue) => {
+                setDate(nextValue);
+                setDateTouched(true);
               }}
-              onBlur={() => setDateTouched(true)}
-              placeholder="YYYY-MM-DD"
-              icon={<Calendar size={16} color={colors.textSoft} />}
-              autoCapitalize="none"
               errorText={dateError ?? undefined}
             />
           </View>
@@ -1677,10 +1831,26 @@ function PostActivityTab({
         onClose={() => setShowPhotoPicker(false)}
         presentation="center"
       >
-        <Text style={styles.modalDialogTitle}>Choose a cover photo</Text>
-        <Text style={styles.modalDialogSubtitle}>
-          Pick one of your existing images for this community event.
-        </Text>
+        <View style={styles.modalDialogHeader}>
+          <View style={styles.modalDialogHeaderContent}>
+            <Text style={styles.modalDialogTitle}>Choose a cover photo</Text>
+            <Text style={styles.modalDialogSubtitle}>
+              Upload from your device or pick one of your existing images for this community event.
+            </Text>
+          </View>
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<X size={18} color={colors.textMuted} />}
+            onPress={() => setShowPhotoPicker(false)}
+          />
+        </View>
+        <AppButton
+          label="Upload from device"
+          variant="outline"
+          fullWidth
+          onPress={() => void handlePickPhotoFromDevice()}
+        />
         <ScrollView
           style={{ maxHeight: 360 }}
           showsVerticalScrollIndicator={false}
@@ -1702,7 +1872,7 @@ function PostActivityTab({
           ) : (
             <View style={styles.emptyGalleryPanel}>
               <Text style={styles.emptyStateBody}>
-                Add a profile or pet photo first if you want a cover image here.
+                Upload a photo from your device or reuse one of your existing Pawchio images.
               </Text>
             </View>
           )}
@@ -1736,6 +1906,158 @@ function PostActivityTab({
             ? `Selected: ${meetingPoint.label}`
             : 'Tap anywhere on the map to place your meetup pin.'}
         </Text>
+      </AppModal>
+    </>
+  );
+}
+
+function DatePickerField({
+  label,
+  value,
+  onChange,
+  errorText,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  errorText?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const selectedDate = useMemo(() => parseEventDate(value), [value]);
+  const [monthCursor, setMonthCursor] = useState<Date>(() =>
+    getStartOfLocalMonth(selectedDate ?? new Date()),
+  );
+  const currentMonth = useMemo(() => getStartOfLocalMonth(new Date()), []);
+  const canGoPrevious =
+    monthCursor.getFullYear() > currentMonth.getFullYear() ||
+    (monthCursor.getFullYear() === currentMonth.getFullYear() &&
+      monthCursor.getMonth() > currentMonth.getMonth());
+  const calendarDays = useMemo(
+    () => buildCalendarDays(monthCursor),
+    [monthCursor],
+  );
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    setMonthCursor(getStartOfLocalMonth(selectedDate ?? new Date()));
+  }, [open, selectedDate]);
+
+  return (
+    <>
+      <View style={styles.fieldGroup}>
+        <Text style={styles.fieldTitle}>{label}</Text>
+        <Pressable
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => [
+            styles.datePickerField,
+            errorText && styles.datePickerFieldError,
+            pressed && { opacity: 0.96 },
+          ]}
+        >
+          <Calendar size={16} color={colors.textSoft} />
+          <Text
+            style={[
+              styles.datePickerFieldValue,
+              !selectedDate && styles.datePickerFieldPlaceholder,
+            ]}
+          >
+            {formatEventDateLabel(value)}
+          </Text>
+        </Pressable>
+        {errorText ? <Text style={styles.fieldErrorText}>{errorText}</Text> : null}
+      </View>
+
+      <AppModal visible={open} onClose={() => setOpen(false)} presentation="center">
+        <View style={styles.datePickerHeader}>
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<ChevronLeft size={18} color={colors.text} />}
+            disabled={!canGoPrevious}
+            onPress={() => {
+              if (!canGoPrevious) return;
+              setMonthCursor((current) => addMonths(current, -1));
+            }}
+          />
+          <Text style={styles.modalDialogTitle}>
+            {monthCursor.toLocaleDateString(undefined, {
+              month: 'long',
+              year: 'numeric',
+            })}
+          </Text>
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<ChevronRight size={18} color={colors.text} />}
+            onPress={() => setMonthCursor((current) => addMonths(current, 1))}
+          />
+        </View>
+
+        <View style={styles.calendarWeekdayRow}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((weekday) => (
+            <Text key={weekday} style={styles.calendarWeekdayLabel}>
+              {weekday}
+            </Text>
+          ))}
+        </View>
+
+        <View style={styles.calendarGrid}>
+          {calendarDays.map((day) => {
+            const isSelected =
+              selectedDate?.getTime() === day.date.getTime();
+
+            return (
+              <Pressable
+                key={day.key}
+                disabled={day.isDisabled}
+                onPress={() => {
+                  onChange(formatEventDateValue(day.date));
+                  setOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.calendarDayCell,
+                  !day.isCurrentMonth && styles.calendarDayCellOutsideMonth,
+                  day.isDisabled && styles.calendarDayCellDisabled,
+                  isSelected && styles.calendarDayCellSelected,
+                  pressed && !day.isDisabled && { opacity: 0.9 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.calendarDayLabel,
+                    !day.isCurrentMonth && styles.calendarDayLabelOutsideMonth,
+                    day.isDisabled && styles.calendarDayLabelDisabled,
+                    isSelected && styles.calendarDayLabelSelected,
+                  ]}
+                >
+                  {day.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.formActionRow}>
+          <AppButton
+            label="Today"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => {
+              onChange(formatEventDateValue(getStartOfLocalDay(new Date())));
+              setOpen(false);
+            }}
+          />
+          <AppButton
+            label="Close"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => setOpen(false)}
+          />
+        </View>
       </AppModal>
     </>
   );
@@ -2059,9 +2381,18 @@ export function PetFriendlyMap({
       <AppModal
         visible={showAddDialog}
         onClose={() => setShowAddDialog(false)}
-        presentation="center"
+        presentation="sheet"
+        scrollable
       >
-        <Text style={styles.modalDialogTitle}>Add Pet-Friendly Location</Text>
+        <View style={styles.modalDialogHeader}>
+          <Text style={styles.modalDialogTitle}>Add Pet-Friendly Location</Text>
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<X size={18} color={colors.textMuted} />}
+            onPress={() => setShowAddDialog(false)}
+          />
+        </View>
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
           <InputField label="Place Name" value={placeName} onChangeText={setPlaceName} placeholder="Bark & Brew Cafe" />
           <SelectField
@@ -2493,11 +2824,26 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: colors.gray100,
   },
+  imageGridPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
   selectedPreviewImage: {
     width: '100%',
     height: 240,
     borderRadius: radius.lg,
     backgroundColor: colors.gray100,
+  },
+  selectedPreviewPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceMuted,
+  },
+  selectedPreviewPlaceholderText: {
+    ...typography.body,
+    color: colors.textSoft,
   },
   notificationsList: {
     gap: 0,
@@ -2672,9 +3018,39 @@ const styles = StyleSheet.create({
     ...typography.h3,
     color: colors.text,
   },
+  fieldGroup: {
+    gap: spacing.sm,
+  },
   fieldTitle: {
     ...typography.captionStrong,
     color: colors.gray700,
+  },
+  fieldErrorText: {
+    ...typography.caption,
+    color: colors.danger,
+  },
+  datePickerField: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderColor: colors.gray300,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  datePickerFieldError: {
+    borderColor: colors.danger,
+    backgroundColor: '#FFF7F7',
+  },
+  datePickerFieldValue: {
+    ...typography.body,
+    color: colors.text,
+  },
+  datePickerFieldPlaceholder: {
+    color: colors.textSoft,
   },
   formTwoCol: {
     flexDirection: 'row',
@@ -2722,6 +3098,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
+  modalDialogHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  modalDialogHeaderContent: {
+    flex: 1,
+  },
   modalDialogTitle: {
     ...typography.h3,
     color: colors.text,
@@ -2730,6 +3115,62 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textMuted,
     marginTop: 4,
+  },
+  datePickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  calendarWeekdayRow: {
+    flexDirection: 'row',
+    marginBottom: spacing.sm,
+  },
+  calendarWeekdayLabel: {
+    flex: 1,
+    textAlign: 'center',
+    ...typography.captionStrong,
+    color: colors.textSoft,
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: spacing.md,
+  },
+  calendarDayCell: {
+    width: '13%',
+    aspectRatio: 1,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayCellOutsideMonth: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  calendarDayCellDisabled: {
+    opacity: 0.35,
+  },
+  calendarDayCellSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  calendarDayLabel: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  calendarDayLabelOutsideMonth: {
+    color: colors.textSoft,
+  },
+  calendarDayLabelDisabled: {
+    color: colors.gray400,
+  },
+  calendarDayLabelSelected: {
+    color: colors.white,
   },
   galleryGrid: {
     flexDirection: 'row',
