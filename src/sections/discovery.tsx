@@ -46,9 +46,14 @@ import {
   formatCoordinateLabel,
   reverseGeocodeCoordinate,
 } from '../location';
+import { useGpsLocation } from '../useGpsLocation';
 import {
   appendCustomMapMarker,
+  appendNotification,
+  loadJoinedBuddyPostIds,
+  loadNotifications,
   loadCustomMapMarkers,
+  setJoinedBuddyPostIds,
 } from '../localPersistence';
 import { colors, radius, spacing, typography } from '../theme';
 import {
@@ -152,11 +157,28 @@ function getEventDateError(value: string) {
   return null;
 }
 
+function truncateForNotification(text: string, maxLen = 56) {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLen) return normalized;
+  return `${normalized.slice(0, maxLen - 1)}…`;
+}
+
 type DraftMapLocation = {
   lat: number;
   lng: number;
   label: string;
 };
+
+function createDraftMapLocation(
+  coordinate: Coordinate,
+  nextLabel?: string,
+): DraftMapLocation {
+  return {
+    lat: coordinate.latitude,
+    lng: coordinate.longitude,
+    label: nextLabel?.trim() ? nextLabel : formatCoordinateLabel(coordinate),
+  };
+}
 
 export function SearchTab({
   posts,
@@ -260,6 +282,30 @@ export function NotificationsTab({
 }: {
   onBack: () => void;
 }) {
+  const [items, setItems] = useState<NotificationItem[]>(notifications);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadNotifications().then((local) => {
+      if (cancelled) return;
+      if (!local.length) return;
+
+      // Prefer locally-triggered notifications (walks, buddy messages, etc).
+      const merged = [...local, ...notifications];
+      const seen = new Set<string>();
+      const deduped: NotificationItem[] = [];
+      for (const n of merged) {
+        if (seen.has(n.id)) continue;
+        seen.add(n.id);
+        deduped.push(n);
+      }
+      setItems(deduped.slice(0, 30));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <ScreenScrollView backgroundColor={colors.surface}>
       <View style={styles.titleBar}>
@@ -274,7 +320,7 @@ export function NotificationsTab({
       </View>
 
       <View style={styles.notificationsList}>
-        {notifications.map((notification) => (
+        {items.map((notification) => (
           <NotificationRow key={notification.id} notification={notification} />
         ))}
       </View>
@@ -446,6 +492,17 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
   const [messageTarget, setMessageTarget] = useState<BuddyPost | null>(null);
   const [messageText, setMessageText] = useState('');
 
+  useEffect(() => {
+    let cancelled = false;
+    void loadJoinedBuddyPostIds().then((ids) => {
+      if (cancelled) return;
+      setJoinedIds(ids);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const filtered = useMemo(() => {
     switch (filter) {
       case 'today':
@@ -460,11 +517,13 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
   }, [filter, posts]);
 
   const toggleJoin = (post: BuddyPost) => {
-    setJoinedIds((current) =>
-      current.includes(post.id)
+    setJoinedIds((current) => {
+      const next = current.includes(post.id)
         ? current.filter((id) => id !== post.id)
-        : [...current, post.id],
-    );
+        : [...current, post.id];
+      void setJoinedBuddyPostIds(next);
+      return next;
+    });
   };
 
   const sendMessage = () => {
@@ -481,6 +540,17 @@ function FindBuddiesTab({ posts }: { posts: BuddyPost[] }) {
       'Buddy message sent',
       `Your message to ${messageTarget.username} is ready to go.`,
     );
+
+    void appendNotification({
+      id: `notif-buddy-message-${Date.now()}`,
+      type: 'comment',
+      username: messageTarget.username,
+      userAvatar: messageTarget.userAvatar,
+      message: `you: "${truncateForNotification(nextMessage)}"`,
+      timestamp: 'Just now',
+      postImage: messageTarget.userAvatar,
+    });
+
     setMessageText('');
     setMessageTarget(null);
   };
@@ -1071,7 +1141,11 @@ function PostBuddySearchTab({
         <Text style={styles.modalDialogSubtitle}>
           Pick one of your current Pawchio images to pair with this buddy post.
         </Text>
-        <View style={styles.galleryGrid}>
+        <ScrollView
+          style={{ maxHeight: 360 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.galleryGrid}
+        >
           {galleryImages.map((image) => (
             <Pressable
               key={image}
@@ -1084,7 +1158,7 @@ function PostBuddySearchTab({
               <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       </AppModal>
     </>
   );
@@ -1114,6 +1188,7 @@ function PostActivityTab({
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [meetingPoint, setMeetingPoint] = useState<DraftMapLocation | null>(null);
+  const [selectedPreset, setSelectedPreset] = useState<(typeof presetLocations)[number] | null>(null);
   const gpsLocation = useGpsLocation();
   const dateError =
     dateTouched || submitAttempted ? getEventDateError(date) : null;
@@ -1215,8 +1290,9 @@ function PostActivityTab({
     activityDate: date.trim() || undefined,
     activityTime: time.trim() || undefined,
     locationText: location.trim(),
-    latitude: selectedPreset?.lat ?? null,
-    longitude: selectedPreset?.lng ?? null,
+    // Prefer the user-tapped map pin; fall back to the quick preset.
+    latitude: meetingPoint?.lat ?? selectedPreset?.lat ?? null,
+    longitude: meetingPoint?.lng ?? selectedPreset?.lng ?? null,
     maxParticipants:
       maxParticipants.trim() === ''
         ? null
@@ -1453,7 +1529,11 @@ function PostActivityTab({
         <Text style={styles.modalDialogSubtitle}>
           Pick one of your existing images for this community event.
         </Text>
-        <View style={styles.galleryGrid}>
+        <ScrollView
+          style={{ maxHeight: 360 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.galleryGrid}
+        >
           {galleryImages.map((image) => (
             <Pressable
               key={image}
@@ -1466,7 +1546,7 @@ function PostActivityTab({
               <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       </AppModal>
 
       <AppModal
@@ -1487,6 +1567,12 @@ function PostActivityTab({
               fullWidth
               onPress={() => {
                 setSelectedPreset(preset);
+                // Keep the tapped/preset pin coordinates in sync for publishing.
+                setMeetingPoint({
+                  lat: preset.lat,
+                  lng: preset.lng,
+                  label: preset.label,
+                });
                 setLocation(preset.address);
                 setShowLocationPicker(false);
               }}
@@ -1665,6 +1751,16 @@ export function PetFriendlyMap() {
       'Location added',
       `${nextMarker.name} is now pinned on your community map.`,
     );
+
+    void appendNotification({
+      id: `notif-map-${Date.now()}`,
+      type: 'follow',
+      username: currentUser.username,
+      userAvatar: currentUser.avatar,
+      message: `added "${nextMarker.name}" to the map`,
+      timestamp: 'Just now',
+      postImage: currentUser.avatar,
+    });
   };
 
   return (
@@ -1672,7 +1768,7 @@ export function PetFriendlyMap() {
       <ScreenScrollView backgroundColor={colors.surface}>
         <View style={styles.findHeader}>
           <View style={styles.mapTitleRow}>
-            <View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.findTitle}>Pet-Friendly Places</Text>
               <Text style={styles.findSubtitle}>Discover cafes, parks, hotels, and helpful local spots.</Text>
             </View>

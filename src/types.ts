@@ -139,7 +139,13 @@ export interface WalkHistoryEntry {
   distanceMeters: number;
   durationSeconds: number;
   calories: number;
+  /** Derived from the walk (e.g. points per km + completion bonus). */
+  pointsEarned?: number;
   route: Coordinate[];
+  /** Optional user-entered notes (not yet exposed in the current UI prototype). */
+  notes?: string;
+  /** Optional user-added photo URIs (not yet exposed in the current UI prototype). */
+  photos?: string[];
 }
 
 export interface Achievement {

@@ -1,10 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -14,6 +15,7 @@ import {
   Bookmark,
   ChevronRight,
   Dog,
+  Flame,
   Footprints,
   Heart,
   Home,
@@ -23,6 +25,7 @@ import {
   PlusSquare,
   Search,
   Send,
+  Zap,
   User,
   Users,
 } from 'lucide-react-native';
@@ -34,6 +37,11 @@ import {
   appendPostCommentToSupabase,
   setPostBookmarkInSupabase,
 } from '../lib/posts';
+import {
+  blockUsername,
+  loadBlockedUsernames,
+  loadWalkHistory,
+} from '../localPersistence';
 import { Post, PostCommentItem } from '../types';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
 import {
@@ -66,12 +74,43 @@ export function HomeFeed({
   onOpenNotifications: () => void;
 }) {
   const collapseProgress = useRef(new Animated.Value(0)).current;
+  const [blockedUsernames, setBlockedUsernames] = useState<string[]>([]);
+  const [walkStatsKm, setWalkStatsKm] = useState({
+    todayDistanceKm: 0,
+    lifetimeDistanceKm: 0,
+    weeklyProgressKm: 0,
+  });
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const currentScrollY = event.nativeEvent.contentOffset.y;
     const nextProgress = Math.min(Math.max(currentScrollY / 56, 0), 1);
     collapseProgress.setValue(nextProgress);
   };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      const [history, blocked] = await Promise.all([
+        loadWalkHistory(),
+        loadBlockedUsernames(),
+      ]);
+      if (cancelled) return;
+
+      setBlockedUsernames(blocked);
+      setWalkStatsKm(computeWalkStatsKm(history));
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const blockedSet = useMemo(() => new Set(blockedUsernames), [blockedUsernames]);
+  const visiblePosts = useMemo(
+    () => posts.filter((p) => !blockedSet.has(p.username)),
+    [posts, blockedSet],
+  );
 
   return (
     <ScreenScrollView
@@ -105,9 +144,9 @@ export function HomeFeed({
 
       <View style={styles.walkingSticky}>
         <CompactWalkingBar
-          todayDistance={3.2}
-          lifetimeDistance={128.4}
-          weeklyProgress={18.4}
+          todayDistance={walkStatsKm.todayDistanceKm}
+          lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
+          weeklyProgress={walkStatsKm.weeklyProgressKm}
           weeklyGoal={25}
           recentBadges={['🏃', '⚡', '🔥']}
           collapseProgress={collapseProgress}
@@ -116,13 +155,18 @@ export function HomeFeed({
       </View>
 
       <View style={styles.feedList}>
-        {posts.map((post) => (
+        {visiblePosts.map((post) => (
           <PostCard
             key={post.id}
             post={post}
             viewerAuthUserId={viewerAuthUserId}
             viewerUsername={viewerUsername}
             onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
+            onReportPostAuthor={(username) => {
+              setBlockedUsernames((current) =>
+                Array.from(new Set([...current, username])),
+              );
+            }}
           />
         ))}
       </View>
@@ -146,11 +190,13 @@ function PostCard({
   viewerAuthUserId,
   viewerUsername,
   onAvatarPress,
+  onReportPostAuthor,
 }: {
   post: Post;
   viewerAuthUserId?: string | null;
   viewerUsername: string;
   onAvatarPress: () => void;
+  onReportPostAuthor?: (username: string) => void;
 }) {
   const [liked, setLiked] = useState(false);
   const [bookmarked, setBookmarked] = useState(() => post.bookmark === true);
@@ -225,14 +271,6 @@ function PostCard({
     const nextComment = commentText.trim();
     if (!nextComment) {
       showAppNotice('Add a comment', 'Write something before posting your reply.');
-      return;
-    }
-
-    if (viewerHasCommented) {
-      showAppNotice(
-        'Already commented',
-        'You can only leave one comment on this post.',
-      );
       return;
     }
 
@@ -388,7 +426,7 @@ function PostCard({
           }
           multiline
           numberOfLines={3}
-          editable={!viewerHasCommented}
+          editable
         />
         <View style={styles.dialogButtonRow}>
           <AppButton
@@ -402,7 +440,7 @@ function PostCard({
             label="Post Comment"
             fullWidth
             style={{ flex: 1 }}
-            disabled={viewerHasCommented}
+            disabled={!commentText.trim()}
             onPress={handleCommentSubmit}
           />
         </View>
@@ -440,10 +478,14 @@ function PostCard({
             variant="danger"
             fullWidth
             onPress={() => {
-              showAppNotice(
-                'Report received',
-                `We flagged ${post.username}'s post for review.`,
-              );
+              void (async () => {
+                await blockUsername(post.username);
+                onReportPostAuthor?.(post.username);
+                showAppNotice(
+                  'Report received',
+                  `We flagged ${post.username}'s post for review and hid their content.`,
+                );
+              })();
               setShowOptions(false);
             }}
           />
@@ -451,6 +493,81 @@ function PostCard({
       </AppModal>
     </>
   );
+}
+
+function computeWalkStatsKm(history: { endedAt: string; distanceMeters: number }[]) {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const tomorrowStart = todayStart + 24 * 60 * 60 * 1000;
+
+  const startOfWeek = startOfLocalWeekMonday(now).getTime();
+  const endOfWeek = startOfWeek + 7 * 24 * 60 * 60 * 1000;
+
+  let lifetimeMeters = 0;
+  let todayMeters = 0;
+  let weekMeters = 0;
+
+  for (const entry of history) {
+    const endedAtMs = new Date(entry.endedAt).getTime();
+    if (Number.isNaN(endedAtMs)) continue;
+
+    lifetimeMeters += entry.distanceMeters;
+    if (endedAtMs >= todayStart && endedAtMs < tomorrowStart) {
+      todayMeters += entry.distanceMeters;
+    }
+    if (endedAtMs >= startOfWeek && endedAtMs < endOfWeek) {
+      weekMeters += entry.distanceMeters;
+    }
+  }
+
+  return {
+    todayDistanceKm: roundTo(todaysafe(todayMeters) / 1000, 1),
+    lifetimeDistanceKm: roundTo(todaysafe(lifetimeMeters) / 1000, 1),
+    weeklyProgressKm: roundTo(todaysafe(weekMeters) / 1000, 1),
+  };
+}
+
+function todaysafe(n: number) {
+  return Number.isFinite(n) ? n : 0;
+}
+
+function roundTo(n: number, decimals: number) {
+  const p = 10 ** decimals;
+  return Math.round(n * p) / p;
+}
+
+function startOfLocalWeekMonday(date: Date) {
+  const d = new Date(date);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diff = (day + 6) % 7; // how many days since Monday
+  d.setDate(d.getDate() - diff);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function emojiBadgeToConfig(emoji: string) {
+  switch (emoji) {
+    case '🏃':
+      return {
+        backgroundColor: 'rgba(255, 255, 255, 0.2)',
+        icon: <Footprints size={12} color="#FBBF24" />,
+      };
+    case '⚡':
+      return {
+        backgroundColor: 'rgba(255, 255, 255, 0.2)',
+        icon: <Zap size={12} color="#FBBF24" />,
+      };
+    case '🔥':
+      return {
+        backgroundColor: 'rgba(255, 255, 255, 0.2)',
+        icon: <Flame size={12} color="#F97316" />,
+      };
+    default:
+      return {
+        backgroundColor: 'rgba(255, 255, 255, 0.2)',
+        icon: <Text style={styles.walkingEmojiText}>{emoji}</Text>,
+      };
+  }
 }
 
 export function CompactWalkingBar({
@@ -529,21 +646,6 @@ export function CompactWalkingBar({
   const metricLabelOffset = collapseProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [2, 0],
-    extrapolate: 'clamp',
-  });
-  const openOpacity = collapseProgress.interpolate({
-    inputRange: [0, 0.7, 1],
-    outputRange: [1, 0.2, 0],
-    extrapolate: 'clamp',
-  });
-  const openTranslateX = collapseProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 8],
-    extrapolate: 'clamp',
-  });
-  const openWidth = collapseProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [32, 0],
     extrapolate: 'clamp',
   });
   const detailsOpacity = collapseProgress.interpolate({
@@ -629,18 +731,6 @@ export function CompactWalkingBar({
               <View style={styles.walkingCtaWrap}>
                 <Animated.View
                   style={[
-                    styles.walkingOpenWrap,
-                    {
-                      opacity: openOpacity,
-                      width: openWidth,
-                      transform: [{ translateX: openTranslateX }],
-                    },
-                  ]}
-                >
-                  <Text style={styles.walkingOpenText}>Open</Text>
-                </Animated.View>
-                <Animated.View
-                  style={[
                     styles.walkingArrowBubble,
                     {
                       width: arrowBubbleSize,
@@ -670,13 +760,23 @@ export function CompactWalkingBar({
                 <Text style={styles.walkingLifetimeText}>{lifetimeDistance} km lifetime</Text>
                 {recentBadges.length ? (
                   <View style={styles.walkingBadgeGroup}>
-                    <Text style={styles.walkingBadgeCaption}>Recent</Text>
                     <View style={styles.walkingBadgeRow}>
-                      {recentBadges.slice(0, 3).map((badge) => (
-                        <View key={badge} style={styles.walkingEmojiBadge}>
-                          <Text style={styles.walkingEmojiText}>{badge}</Text>
-                        </View>
-                      ))}
+                      {recentBadges.slice(0, 3).map((badge) => {
+                        const cfg = emojiBadgeToConfig(badge);
+                        return (
+                          <View
+                            key={badge}
+                            style={[
+                              styles.walkingEmojiBadge,
+                              {
+                                backgroundColor: cfg.backgroundColor,
+                              },
+                            ]}
+                          >
+                            {cfg.icon}
+                          </View>
+                        );
+                      })}
                     </View>
                   </View>
                 ) : null}
@@ -837,7 +937,11 @@ export function CreatePostModal({
         <Text style={styles.dialogSubtitle}>
           Pick one of your current Pawchio visuals for this post.
         </Text>
-        <View style={styles.galleryGrid}>
+        <ScrollView
+          style={{ maxHeight: 360 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.galleryGrid}
+        >
           {mediaOptions.map((image) => (
             <Pressable
               key={image}
@@ -850,7 +954,7 @@ export function CreatePostModal({
               <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       </AppModal>
     </>
   );
@@ -980,9 +1084,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   walkingIconBubble: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1006,7 +1110,7 @@ const styles = StyleSheet.create({
   walkingCtaWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     flexShrink: 0,
   },
   walkingOpenText: {
@@ -1040,10 +1144,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   walkingEmojiBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1051,10 +1155,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   walkingArrowBubble: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1064,15 +1168,15 @@ const styles = StyleSheet.create({
   walkingProgressHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   walkingProgressText: {
     ...typography.caption,
     color: 'rgba(255,255,255,0.82)',
   },
   walkingProgressTrack: {
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    height: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: radius.pill,
     overflow: 'hidden',
   },

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { fetchUserStatsByUsername, persistUserProfileToSupabase } from '../lib/authProfile';
+import { loadWalkHistory } from '../localPersistence';
 import {
   Image,
   Pressable,
@@ -28,7 +29,7 @@ import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { badgeProgress, mockPosts } from '../data';
 import { colors, radius, spacing, typography } from '../theme';
-import { Pet, Post, UserProfile } from '../types';
+import { Pet, Post, UserProfile, WalkHistoryEntry } from '../types';
 import {
   AppButton,
   AppModal,
@@ -60,6 +61,37 @@ export function EnhancedProfile({
   const [publicProfile, setPublicProfile] = useState(true);
   const [walkReminders, setWalkReminders] = useState(true);
   const [nearbyAlerts, setNearbyAlerts] = useState(true);
+  const [walkStats, setWalkStats] = useState<{
+    lifetimeKm: number;
+    totalWalks: number;
+    weekKm: number;
+    growthPercent: number;
+  }>({
+    lifetimeKm: 0,
+    totalWalks: 0,
+    weekKm: 0,
+    growthPercent: 0,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const history = await loadWalkHistory();
+      if (cancelled) return;
+      const { lifetimeKm, totalWalks, weekKm, growthPercent } =
+        computeProfileWalkStats(history);
+      setWalkStats({
+        lifetimeKm,
+        totalWalks,
+        weekKm,
+        growthPercent,
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleShareProfile = async () => {
     await shareContent({
@@ -181,7 +213,15 @@ export function EnhancedProfile({
             )}
           </View>
 
-          <WalkingStatsProfile lifetimeDistance={128.4} petName="Max & Luna" />
+          <WalkingStatsProfile
+            lifetimeDistance={walkStats.lifetimeKm}
+            petName="Max & Luna"
+            summaryStats={{
+              totalWalks: walkStats.totalWalks,
+              weekKm: walkStats.weekKm,
+              growthPercent: walkStats.growthPercent,
+            }}
+          />
 
           <View style={styles.petsSection}>
             <View style={styles.petsTitleRow}>
@@ -326,6 +366,7 @@ export function ViewOtherProfile({
     followers: profile.followers,
     following: profile.following,
   });
+  const [viewerLifetimeDistanceKm, setViewerLifetimeDistanceKm] = useState(0);
   const [message, setMessage] = useState('');
   const [showMessageComposer, setShowMessageComposer] = useState(false);
 
@@ -353,6 +394,20 @@ export function ViewOtherProfile({
       cancelled = true;
     };
   }, [profile.username]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const history = await loadWalkHistory();
+      if (cancelled) return;
+      const lifetimeMeters = history.reduce((sum, entry) => sum + entry.distanceMeters, 0);
+      setViewerLifetimeDistanceKm(Math.round((lifetimeMeters / 1000) * 10) / 10);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleToggleFollow = () => {
     setFollowing((current) => {
@@ -456,7 +511,7 @@ export function ViewOtherProfile({
             />
           </View>
 
-          <WalkingStatsProfile lifetimeDistance={95.6} petName="Buddy" />
+          <WalkingStatsProfile lifetimeDistance={viewerLifetimeDistanceKm} petName="Buddy" />
 
           <View style={styles.petsSection}>
             <View style={styles.petsTitleRow}>
@@ -761,7 +816,11 @@ export function EditProfile({
         <Text style={styles.dialogSubtitle}>
           Pick one of your current Pawchio images to refresh your profile instantly.
         </Text>
-        <View style={styles.galleryGrid}>
+        <ScrollView
+          style={{ maxHeight: 360 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.galleryGrid}
+        >
           {avatarOptions.map((image) => (
             <Pressable
               key={image}
@@ -774,7 +833,7 @@ export function EditProfile({
               <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       </AppModal>
     </>
   );
@@ -827,12 +886,35 @@ export function EducationCareerStrip({
 export function WalkingStatsProfile({
   lifetimeDistance,
   petName = 'your pet',
+  summaryStats,
 }: {
   lifetimeDistance: number;
   petName?: string;
+  summaryStats?: {
+    totalWalks: number;
+    weekKm: number;
+    growthPercent: number;
+  };
 }) {
-  const nextBadge = badgeProgress.find((badge) => !badge.unlocked);
-  const unlockedCount = badgeProgress.filter((badge) => badge.unlocked).length;
+  const computedBadgeProgress = useMemo(
+    () => badgeProgress.map((badge) => ({ ...badge, unlocked: lifetimeDistance >= badge.distance })),
+    [lifetimeDistance],
+  );
+  const nextBadge = computedBadgeProgress.find((badge) => !badge.unlocked);
+  const unlockedCount = computedBadgeProgress.filter((badge) => badge.unlocked).length;
+
+  const totalWalksText =
+    summaryStats && summaryStats.totalWalks > 0
+      ? String(summaryStats.totalWalks)
+      : '0';
+  const weekKmText =
+    summaryStats && summaryStats.weekKm > 0
+      ? summaryStats.weekKm.toFixed(1)
+      : '0.0';
+  const growthText =
+    summaryStats && summaryStats.growthPercent !== 0
+      ? `${Math.round(summaryStats.growthPercent)}%`
+      : '0%';
 
   return (
     <View style={{ gap: spacing.md }}>
@@ -856,9 +938,13 @@ export function WalkingStatsProfile({
         </View>
 
         <View style={styles.walkingHeroStats}>
-          <MiniCounter value="45" label="Total Walks" />
-          <MiniCounter value="18.4" label="This Week" />
-          <MiniCounter value="22%" label="Growth" icon={<TrendingUp size={12} color={colors.white} />} />
+          <MiniCounter value={totalWalksText} label="Total Walks" />
+          <MiniCounter value={weekKmText} label="This Week" />
+          <MiniCounter
+            value={growthText}
+            label="Growth"
+            icon={<TrendingUp size={12} color={colors.white} />}
+          />
         </View>
       </Card>
 
@@ -868,11 +954,11 @@ export function WalkingStatsProfile({
             <Trophy size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>Walking Achievements</Text>
           </View>
-          <Badge label={`${unlockedCount}/${badgeProgress.length}`} variant="primary" />
+          <Badge label={`${unlockedCount}/${computedBadgeProgress.length}`} variant="primary" />
         </View>
 
         <View style={styles.badgeGrid}>
-          {badgeProgress.map((badge) => (
+          {computedBadgeProgress.map((badge) => (
             <View
               key={badge.id}
               style={[
@@ -1043,6 +1129,67 @@ function MiniCounter({
       <Text style={styles.miniCounterLabel}>{label}</Text>
     </View>
   );
+}
+
+function computeProfileWalkStats(history: WalkHistoryEntry[]) {
+  if (!history.length) {
+    return {
+      lifetimeKm: 0,
+      totalWalks: 0,
+      weekKm: 0,
+      growthPercent: 0,
+    };
+  }
+
+  const now = new Date();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const startOfWeek = startOfLocalWeekMonday(now);
+  const startOfPrevWeek = new Date(startOfWeek.getTime() - 7 * DAY_MS);
+
+  let lifetimeMeters = 0;
+  let thisWeekMeters = 0;
+  let lastWeekMeters = 0;
+
+  for (const entry of history) {
+    const endedAtMs = new Date(entry.endedAt).getTime();
+    if (Number.isNaN(endedAtMs)) continue;
+
+    lifetimeMeters += entry.distanceMeters;
+
+    if (endedAtMs >= startOfWeek.getTime()) {
+      thisWeekMeters += entry.distanceMeters;
+    } else if (
+      endedAtMs >= startOfPrevWeek.getTime() &&
+      endedAtMs < startOfWeek.getTime()
+    ) {
+      lastWeekMeters += entry.distanceMeters;
+    }
+  }
+
+  const lifetimeKm = Math.round((lifetimeMeters / 1000) * 10) / 10;
+  const weekKm = thisWeekMeters / 1000;
+  let growthPercent = 0;
+  if (lastWeekMeters > 0) {
+    growthPercent = ((thisWeekMeters - lastWeekMeters) / lastWeekMeters) * 100;
+  } else if (thisWeekMeters > 0) {
+    growthPercent = 100;
+  }
+
+  return {
+    lifetimeKm,
+    totalWalks: history.length,
+    weekKm,
+    growthPercent,
+  };
+}
+
+function startOfLocalWeekMonday(date: Date) {
+  const d = new Date(date);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon, ...
+  const diff = (day + 6) % 7; // how many days since Monday
+  d.setDate(d.getDate() - diff);
+  d.setHours(0, 0, 0, 0);
+  return d;
 }
 
 function ProfileInput({

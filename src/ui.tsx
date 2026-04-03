@@ -1,4 +1,4 @@
-import React, { ReactNode, useMemo, useState } from 'react';
+import React, { ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   KeyboardTypeOptions,
   Modal,
@@ -35,6 +35,7 @@ import Svg, {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { colors, layout, radius, shadows, spacing, typography } from './theme';
 import { ChartPoint } from './types';
+import { subscribeAppNotice, type AppNoticePayload } from './noticeBus';
 
 export interface SelectOption {
   label: string;
@@ -46,6 +47,20 @@ export function AppRoot({
 }: {
   children: ReactNode;
 }) {
+  const [notice, setNotice] = useState<AppNoticePayload | null>(null);
+
+  useEffect(() => {
+    return subscribeAppNotice((payload) => {
+      setNotice(payload);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => setNotice(null), 3200);
+    return () => clearTimeout(timeout);
+  }, [notice]);
+
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.root} edges={['top']}>
@@ -53,7 +68,17 @@ export function AppRoot({
           colors={['#F4F8FF', '#EEF4FF', '#FFFFFF']}
           style={styles.rootGradient}
         >
-          <View style={styles.phoneFrame}>{children}</View>
+        <View style={styles.phoneFrame}>
+          {children}
+          {notice ? (
+            <View style={styles.noticeToast} pointerEvents="box-none">
+              <View style={styles.noticeCard}>
+                <Text style={styles.noticeTitle}>{notice.title}</Text>
+                <Text style={styles.noticeMessage}>{notice.message}</Text>
+              </View>
+            </View>
+          ) : null}
+        </View>
         </LinearGradient>
       </SafeAreaView>
     </SafeAreaProvider>
@@ -924,6 +949,31 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: layout.frameMaxWidth,
     alignSelf: 'center',
+  },
+  noticeToast: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 18,
+    zIndex: 1000,
+  },
+  noticeCard: {
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.modal,
+  },
+  noticeTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+    marginBottom: 4,
+  },
+  noticeMessage: {
+    ...typography.body,
+    color: colors.textMuted,
   },
   screen: {
     flex: 1,

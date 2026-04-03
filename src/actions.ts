@@ -1,12 +1,13 @@
 import { Alert, Linking, Platform, Share } from 'react-native';
+import { emitAppNotice } from './noticeBus';
 
 function isWeb() {
   return Platform.OS === 'web';
 }
 
 export function showAppNotice(title: string, message: string) {
-  if (isWeb() && typeof window !== 'undefined') {
-    window.alert(`${title}\n\n${message}`);
+  if (isWeb()) {
+    emitAppNotice(title, message);
     return;
   }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -28,6 +28,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { UserProfile } from '../types';
 import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
+import { loadWalkHistory } from '../localPersistence';
 
 type AuthError = string | null;
 
@@ -70,6 +71,35 @@ export function SplashScreen({
   onSignup: () => void;
 }) {
   const spotlightPosts = useMemo(() => mockPosts.slice(0, 3), []);
+  const [weeklyDistanceKm, setWeeklyDistanceKm] = useState<number>(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const history = await loadWalkHistory();
+      if (cancelled) return;
+
+      const now = new Date();
+      const startOfWeek = startOfLocalWeekMonday(now);
+      const endOfWeek = new Date(startOfWeek.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+      const meters = history.reduce((sum, entry) => {
+        const endedAtMs = new Date(entry.endedAt).getTime();
+        if (Number.isNaN(endedAtMs)) return sum;
+        if (endedAtMs >= startOfWeek.getTime() && endedAtMs < endOfWeek.getTime()) {
+          return sum + entry.distanceMeters;
+        }
+        return sum;
+      }, 0);
+
+      const km = meters / 1000;
+      setWeeklyDistanceKm(Math.round(km * 10) / 10);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <ScrollView
@@ -118,7 +148,9 @@ export function SplashScreen({
                 <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
               </View>
               <View style={styles.collageInfoMetricRow}>
-                <Text style={styles.collageInfoTitle}>18.4</Text>
+              <Text style={styles.collageInfoTitle}>
+                {weeklyDistanceKm.toFixed(1)}
+              </Text>
                 <Text style={styles.collageInfoUnit}>km</Text>
               </View>
               <Text style={styles.collageInfoSubtitle}>
@@ -676,6 +708,16 @@ function validateSignup(
     return 'You need to agree to the community-ready profile toggle before continuing.';
   }
   return null;
+}
+
+function startOfLocalWeekMonday(date: Date): Date {
+  // JavaScript: getDay() => 0 (Sun) .. 6 (Sat)
+  const d = new Date(date);
+  const day = d.getDay();
+  const daysSinceMonday = (day + 6) % 7;
+  d.setDate(d.getDate() - daysSinceMonday);
+  d.setHours(0, 0, 0, 0);
+  return d;
 }
 
 const styles = StyleSheet.create({

@@ -382,6 +382,8 @@ export default function PawchioApp() {
         <EnhancedWalkingTracker
           onBack={() => setShowWalkingTracker(false)}
           onShareToFeed={handleShareWalkToFeed}
+          userAvatar={userProfile.avatar}
+          userUsername={userProfile.username}
         />
       );
     }
