@@ -1,9 +1,11 @@
-import type { ActivityItem, BuddyPost } from '../types';
+import type { ActivityItem, BuddyPost, Pet } from '../types';
 import { isSupabaseConfigured, supabase } from './supabase';
 
+export type CommunityPostKind = 'activity' | 'buddy';
 export type CommunityActivityStatus = 'draft' | 'published';
 
 export type UpsertCommunityActivityPayload = {
+  kind: CommunityPostKind;
   status: CommunityActivityStatus;
   title: string;
   activityType?: string;
@@ -17,6 +19,7 @@ export type UpsertCommunityActivityPayload = {
   petRequirements?: string;
   imageUrl?: string;
   isPublic: boolean;
+  metadata?: Record<string, unknown>;
 };
 
 export type InsertActivityResult =
@@ -32,11 +35,16 @@ function slugToLabel(raw: string | null | undefined, fallback: string): string {
     .join(' ');
 }
 
-type ActivityAuthorJoin = { username: string; avatar: string } | null;
+type ActivityAuthorJoin = {
+  username: string;
+  avatar: string;
+  pets?: Pet[] | null;
+} | null;
 
 type ActivityRowWithAuthor = {
   id: string;
   user_id: string;
+  kind: CommunityPostKind;
   title: string;
   activity_type: string | null;
   description: string | null;
@@ -52,17 +60,21 @@ type ActivityRowWithAuthor = {
   status: string;
   current_participants: number;
   created_at: string;
+  metadata: Record<string, unknown> | null;
   users: ActivityAuthorJoin | ActivityAuthorJoin[];
 };
 
-function authorFromRow(row: ActivityRowWithAuthor): { username: string; avatar: string } {
+function authorFromRow(
+  row: ActivityRowWithAuthor,
+): { username: string; avatar: string; pets: Pet[] } {
   const raw = row.users;
-  if (!raw) return { username: 'user', avatar: '' };
+  if (!raw) return { username: 'user', avatar: '', pets: [] };
   const u = Array.isArray(raw) ? raw[0] : raw;
-  if (!u) return { username: 'user', avatar: '' };
+  if (!u) return { username: 'user', avatar: '', pets: [] };
   return {
     username: u.username || 'user',
     avatar: u.avatar?.trim() ?? '',
+    pets: Array.isArray(u.pets) ? u.pets : [],
   };
 }
 
@@ -75,6 +87,39 @@ function distanceLabel(
   const t = new Date(createdAt).getTime();
   if (!Number.isNaN(t) && Date.now() - t < 86_400_000) return 'New';
   return 'Local';
+}
+
+function formatRelativeDiscoveryTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return 'Community';
+
+  const sec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (sec < 45) return 'Just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `${day}d ago`;
+  const week = Math.floor(day / 7);
+  if (week < 5) return `${week}w ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+function metadataFromRow(row: ActivityRowWithAuthor): Record<string, unknown> {
+  return row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+    ? row.metadata
+    : {};
+}
+
+function metadataString(
+  metadata: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = metadata[key];
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 export function mapActivityRowToItem(row: ActivityRowWithAuthor): ActivityItem {
@@ -98,6 +143,46 @@ export function mapActivityRowToItem(row: ActivityRowWithAuthor): ActivityItem {
   };
 }
 
+export function mapBuddyRowToPost(row: ActivityRowWithAuthor): BuddyPost {
+  const { username, avatar, pets } = authorFromRow(row);
+  const metadata = metadataFromRow(row);
+  const firstPet = pets[0];
+
+  const petImage =
+    metadataString(metadata, 'petImage') ||
+    row.image_url?.trim() ||
+    firstPet?.image?.trim() ||
+    avatar;
+
+  return {
+    id: row.id,
+    username,
+    userAvatar: avatar,
+    petImage: petImage || undefined,
+    petName:
+      metadataString(metadata, 'petName') ||
+      firstPet?.name?.trim() ||
+      'Your pet',
+    petBreed:
+      metadataString(metadata, 'petBreed') ||
+      firstPet?.breed?.trim() ||
+      'Companion pet',
+    petSize: metadataString(metadata, 'petSize') || 'Flexible',
+    location: row.location_text?.trim() || 'Location TBD',
+    time: metadataString(metadata, 'walkTime') || row.activity_time?.trim() || 'TBD',
+    date:
+      metadataString(metadata, 'daysLabel') ||
+      row.activity_date?.trim() ||
+      'TBD',
+    message: row.description?.trim() || '',
+    distance:
+      metadataString(metadata, 'travelDistanceLabel') ||
+      distanceLabel(row.latitude, row.longitude, row.created_at),
+    posted: metadataString(metadata, 'postedLabel') || formatRelativeDiscoveryTime(row.created_at),
+    pace: metadataString(metadata, 'paceLabel') || 'Flexible',
+  };
+}
+
 /** Map a community activity into the Find → Buddies card shape (same Supabase source as Activities). */
 export function activityItemToBuddyPost(item: ActivityItem): BuddyPost {
   return {
@@ -118,7 +203,7 @@ export function activityItemToBuddyPost(item: ActivityItem): BuddyPost {
   };
 }
 
-export async function insertCommunityActivityToSupabase(
+export async function insertCommunityDiscoveryPostToSupabase(
   payload: UpsertCommunityActivityPayload,
 ): Promise<InsertActivityResult> {
   if (!isSupabaseConfigured) {
@@ -130,13 +215,14 @@ export async function insertCommunityActivityToSupabase(
   } = await supabase.auth.getSession();
 
   if (!session?.user) {
-    return { ok: false, message: 'Sign in to save activities.' };
+    return { ok: false, message: 'Sign in to save this post.' };
   }
 
   const { data, error } = await supabase
     .from('community_activities')
     .insert({
       user_id: session.user.id,
+      kind: payload.kind,
       title: payload.title,
       activity_type: payload.activityType ?? null,
       description: payload.description ?? null,
@@ -150,6 +236,7 @@ export async function insertCommunityActivityToSupabase(
       image_url: payload.imageUrl ?? null,
       is_public: payload.isPublic,
       status: payload.status,
+      metadata: payload.metadata ?? {},
     })
     .select('id')
     .single();
@@ -157,20 +244,26 @@ export async function insertCommunityActivityToSupabase(
   if (error) {
     return {
       ok: false,
-      message: error.message ?? 'Could not save this activity.',
+      message: error.message ?? 'Could not save this post.',
     };
   }
 
   return { ok: true, id: data.id as string };
 }
 
-export type FetchActivitiesResult =
-  | { ok: true; items: ActivityItem[] }
+export async function insertCommunityActivityToSupabase(
+  payload: UpsertCommunityActivityPayload,
+): Promise<InsertActivityResult> {
+  return insertCommunityDiscoveryPostToSupabase(payload);
+}
+
+export type FetchDiscoveryResult =
+  | { ok: true; activityItems: ActivityItem[]; buddyPosts: BuddyPost[] }
   | { ok: false; message: string };
 
-export async function fetchPublishedCommunityActivitiesFromSupabase(): Promise<FetchActivitiesResult> {
+export async function fetchPublishedCommunityDiscoveryFromSupabase(): Promise<FetchDiscoveryResult> {
   if (!isSupabaseConfigured) {
-    return { ok: true, items: [] };
+    return { ok: true, activityItems: [], buddyPosts: [] };
   }
 
   const {
@@ -178,7 +271,7 @@ export async function fetchPublishedCommunityActivitiesFromSupabase(): Promise<F
   } = await supabase.auth.getSession();
 
   if (!session?.user) {
-    return { ok: true, items: [] };
+    return { ok: true, activityItems: [], buddyPosts: [] };
   }
 
   const { data, error } = await supabase
@@ -187,6 +280,7 @@ export async function fetchPublishedCommunityActivitiesFromSupabase(): Promise<F
       `
       id,
       user_id,
+      kind,
       title,
       activity_type,
       description,
@@ -202,19 +296,39 @@ export async function fetchPublishedCommunityActivitiesFromSupabase(): Promise<F
       status,
       current_participants,
       created_at,
-      users ( username, avatar )
+      metadata,
+      users ( username, avatar, pets )
     `,
     )
-    .eq('status', 'published')
-    .order('created_at', { ascending: false });
+  .eq('status', 'published')
+  .order('created_at', { ascending: false });
 
   if (error) {
     return {
       ok: false,
-      message: error.message ?? 'Could not load activities.',
+      message: error.message ?? 'Could not load discovery posts.',
     };
   }
 
   const rows = (data ?? []) as ActivityRowWithAuthor[];
-  return { ok: true, items: rows.map(mapActivityRowToItem) };
+  const activityItems = rows
+    .filter((row) => row.kind === 'activity')
+    .map(mapActivityRowToItem);
+  const buddyPosts = rows
+    .filter((row) => row.kind === 'buddy')
+    .map(mapBuddyRowToPost);
+  return { ok: true, activityItems, buddyPosts };
+}
+
+export type FetchActivitiesResult =
+  | { ok: true; items: ActivityItem[] }
+  | { ok: false; message: string };
+
+export async function fetchPublishedCommunityActivitiesFromSupabase(): Promise<FetchActivitiesResult> {
+  const result = await fetchPublishedCommunityDiscoveryFromSupabase();
+  if (!result.ok) {
+    return result;
+  }
+
+  return { ok: true, items: result.activityItems };
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,8 @@ import { UserProfile } from '../types';
 import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
 import { loadWalkHistory } from '../localPersistence';
 
+const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
+
 type AuthError = string | null;
 
 export function LaunchSplashScreen() {
@@ -43,10 +46,12 @@ export function LaunchSplashScreen() {
 
         <View style={styles.launchCenter}>
           <View style={styles.launchIconWrap}>
-            <Dog size={34} color={colors.primary} />
+            <Image
+              source={BRAND_LOGO_IMAGE}
+              resizeMode="cover"
+              style={styles.launchLogoImage}
+            />
           </View>
-
-          <Text style={styles.launchTitle}>Pawchio</Text>
           <Text style={styles.launchSubtitle}>
             Walks, buddies, and pet moments coming right up.
           </Text>
@@ -105,14 +110,17 @@ export function SplashScreen({
       contentContainerStyle={styles.splashContent}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.splashCanvas}>
-        <View style={styles.splashOrbTop} />
-        <View style={styles.splashOrbBottom} />
+        <View style={styles.splashCanvas}>
+          <View style={styles.splashOrbTop} />
+          <View style={styles.splashOrbBottom} />
 
         <View style={styles.brandLockup}>
           <View style={styles.brandBadge}>
-            <Dog size={20} color={colors.primary} />
-            <Text style={styles.brandBadgeText}>Pawchio</Text>
+            <Image
+              source={BRAND_LOGO_IMAGE}
+              resizeMode="cover"
+              style={styles.brandLogoImage}
+            />
           </View>
           <Text style={styles.splashTitle}>Every walk, post, and pet moment in one place.</Text>
           <Text style={styles.splashSubtitle}>
@@ -601,8 +609,11 @@ function AuthFormLayout({
           </View>
 
           <View style={styles.authBadge}>
-            <Dog size={18} color={colors.primary} />
-            <Text style={styles.authBadgeText}>{accentTitle}</Text>
+            <Image
+              source={BRAND_LOGO_IMAGE}
+              resizeMode="cover"
+              style={styles.authBadgeLogo}
+            />
           </View>
           <Text style={styles.authTitle}>{title}</Text>
           <Text style={styles.authSubtitle}>{subtitle}</Text>
@@ -777,9 +788,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   launchIconWrap: {
-    width: 92,
-    height: 92,
-    borderRadius: 46,
+    width: 240,
+    height: 72,
+    borderRadius: 20,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
@@ -788,12 +799,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
     ...shadows.card,
   },
-  launchTitle: {
-    fontSize: 36,
-    lineHeight: 42,
-    fontWeight: '700',
-    color: colors.primary,
-    marginBottom: spacing.sm,
+  launchLogoImage: {
+    width: '100%',
+    height: '100%',
   },
   launchSubtitle: {
     ...typography.body,
@@ -856,20 +864,18 @@ const styles = StyleSheet.create({
   },
   brandBadge: {
     alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+    width: 240,
+    height: 72,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 20,
+    overflow: 'hidden',
     ...shadows.card,
   },
-  brandBadgeText: {
-    ...typography.bodyStrong,
-    color: colors.primary,
+  brandLogoImage: {
+    width: '100%',
+    height: '100%',
   },
   splashTitle: {
     fontSize: 34,
@@ -1061,19 +1067,17 @@ const styles = StyleSheet.create({
   },
   authBadge: {
     alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+    width: 180,
+    height: 54,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 18,
+    overflow: 'hidden',
   },
-  authBadgeText: {
-    ...typography.bodyStrong,
-    color: colors.primary,
+  authBadgeLogo: {
+    width: '100%',
+    height: '100%',
   },
   authTitle: {
     fontSize: 30,

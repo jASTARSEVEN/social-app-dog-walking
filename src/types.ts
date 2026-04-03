@@ -1,4 +1,4 @@
-export type BottomTab = 'home' | 'find' | 'map' | 'profile';
+export type BottomTab = 'home' | 'find' | 'chat' | 'map' | 'profile';
 export type AppTab = BottomTab | 'search' | 'notifications';
 
 export interface Coordinate {
@@ -95,6 +95,14 @@ export interface BuddyPost {
   distance: string;
   posted: string;
   pace: string;
+}
+
+export interface BuddyChatMessage {
+  id: string;
+  fromUsername: string;
+  toUsername: string;
+  body: string;
+  createdAt: number;
 }
 
 /** Recorded when two users mutually like each other (swipe match). */

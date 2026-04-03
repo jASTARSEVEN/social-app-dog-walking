@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   BuddyPost,
+  BuddyChatMessage,
   MapMarker,
   NotificationItem,
   SwipeMatch,
@@ -401,6 +402,37 @@ export async function loadSwipeMatches(): Promise<SwipeMatch[]> {
   return readJson<SwipeMatch[]>(SWIPE_MATCHES_KEY, []);
 }
 
+export async function loadBuddyChatMessages(): Promise<BuddyChatMessage[]> {
+  if (!isSupabaseConfigured) {
+    return [];
+  }
+
+  try {
+    return await fetchBuddyChatMessagesFromSupabase();
+  } catch {
+    return [];
+  }
+}
+
+export async function appendBuddyChatMessage(
+  message: BuddyChatMessage,
+): Promise<BuddyChatMessage[]> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const synced = await insertBuddyChatMessageToSupabase(message);
+  if (!synced) {
+    throw new Error('Could not save the message to Supabase.');
+  }
+
+  try {
+    return await loadBuddyChatMessages();
+  } catch {
+    return [message];
+  }
+}
+
 /** Usernames who liked the viewer first (used to detect mutual match on swipe right). */
 export async function loadSwipeIncomingUsernames(): Promise<string[]> {
   const raw = await AsyncStorage.getItem(SWIPE_INCOMING_USERNAMES_KEY);
@@ -436,6 +468,131 @@ async function loadDirectedLikes(): Promise<DirectedLike[]> {
 
 async function saveDirectedLikes(edges: DirectedLike[]): Promise<void> {
   await AsyncStorage.setItem(SWIPE_DIRECTED_LIKES_KEY, JSON.stringify(edges.slice(0, 500)));
+}
+
+type BuddyChatDbRow = {
+  id: string;
+  client_id: string;
+  sender_user_id: string;
+  sender_username: string;
+  recipient_user_id: string;
+  recipient_username: string;
+  thread_key: string;
+  body: string;
+  created_at: string;
+};
+
+function buddyChatRowToMessage(row: BuddyChatDbRow): BuddyChatMessage {
+  return {
+    id: row.client_id || row.id,
+    fromUsername: row.sender_username || 'user',
+    toUsername: row.recipient_username || 'user',
+    body: row.body || '',
+    createdAt: new Date(row.created_at).getTime() || Date.now(),
+  };
+}
+
+async function fetchBuddyChatMessagesFromSupabase(): Promise<BuddyChatMessage[]> {
+  if (!isSupabaseConfigured) {
+    return [];
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from('buddy_chat_messages')
+    .select(
+      `
+      id,
+      client_id,
+      sender_user_id,
+      sender_username,
+      recipient_user_id,
+      recipient_username,
+      thread_key,
+      body,
+      created_at
+    `,
+    )
+    .or(`sender_user_id.eq.${session.user.id},recipient_user_id.eq.${session.user.id}`)
+    .order('created_at', { ascending: true })
+    .limit(300);
+
+  if (error) {
+    throw new Error(error.message ?? 'Could not load buddy chats.');
+  }
+
+  return (data ?? []).map((row) => buddyChatRowToMessage(row as BuddyChatDbRow));
+}
+
+async function insertBuddyChatMessageToSupabase(
+  message: BuddyChatMessage,
+): Promise<boolean> {
+  if (!isSupabaseConfigured) {
+    return false;
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return false;
+  }
+
+  const senderUserId = session.user.id;
+  const senderUsername = message.fromUsername.trim();
+  const recipientUsername = message.toUsername.trim();
+
+  if (!senderUsername || !recipientUsername) {
+    return false;
+  }
+
+  const { data: senderRow } = await supabase
+    .from('users')
+    .select('username')
+    .eq('id', senderUserId)
+    .maybeSingle();
+
+  const { data: recipientRow, error: recipientError } = await supabase
+    .from('users')
+    .select('id, username')
+    .eq('username', recipientUsername)
+    .maybeSingle();
+
+  if (recipientError || !recipientRow?.id) {
+    return false;
+  }
+
+  const recipientUserId = recipientRow.id as string;
+  const threadKey = [senderUserId, recipientUserId].sort().join('::');
+  const canonicalSenderUsername =
+    typeof senderRow?.username === 'string' && senderRow.username.trim()
+      ? senderRow.username.trim()
+      : senderUsername;
+
+  const { error } = await supabase.from('buddy_chat_messages').insert({
+    client_id: message.id,
+    sender_user_id: senderUserId,
+    sender_username: canonicalSenderUsername,
+    recipient_user_id: recipientUserId,
+    recipient_username: recipientRow.username || recipientUsername,
+    thread_key: threadKey,
+    body: message.body.trim(),
+    created_at: new Date(message.createdAt).toISOString(),
+  });
+
+  if (error) {
+    return false;
+  }
+
+  return true;
 }
 
 async function appendSwipeMatchRecord(post: BuddyPost): Promise<void> {

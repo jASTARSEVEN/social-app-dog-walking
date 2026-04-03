@@ -56,6 +56,8 @@ import {
   ScreenScrollView,
 } from '../ui';
 
+const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
+
 export function HomeFeed({
   posts,
   viewerAuthUserId,
@@ -164,8 +166,11 @@ export function HomeFeed({
         >
           <View style={styles.homeHeader}>
             <View style={styles.homeBrand}>
-              <Dog size={26} color={colors.primary} />
-              <Text style={styles.homeBrandTitle}>Pawchio</Text>
+              <Image
+                source={BRAND_LOGO_IMAGE}
+                resizeMode="cover"
+                style={styles.homeBrandLogo}
+              />
             </View>
             <View style={styles.homeHeaderActions}>
               <AppButton
@@ -1060,7 +1065,7 @@ export function BottomNav({
   onTabChange,
 }: {
   activeTab: string;
-  onTabChange: (tab: 'home' | 'find' | 'create' | 'map' | 'profile') => void;
+  onTabChange: (tab: 'home' | 'find' | 'chat' | 'create' | 'map' | 'profile') => void;
 }) {
   const insets = useSafeAreaInsets();
 
@@ -1068,6 +1073,7 @@ export function BottomNav({
     () => [
       { id: 'home' as const, label: 'Home', icon: Home },
       { id: 'find' as const, label: 'Find', icon: Users },
+      { id: 'chat' as const, label: 'Chat', icon: MessageCircle },
       { id: 'create' as const, label: 'Create', icon: PlusSquare },
       { id: 'map' as const, label: 'Map', icon: MapPin },
       { id: 'profile' as const, label: 'Profile', icon: User },
@@ -1134,15 +1140,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   homeBrand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'flex-start',
   },
-  homeBrandTitle: {
-    fontSize: 30,
-    lineHeight: 34,
-    fontWeight: '700',
-    color: colors.text,
+  homeBrandLogo: {
+    width: 160,
+    height: 42,
   },
   homeHeaderActions: {
     flexDirection: 'row',
@@ -1530,12 +1534,12 @@ const styles = StyleSheet.create({
   bottomNavInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
     paddingTop: 8,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: 2,
   },
   bottomNavItem: {
-    width: 64,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,

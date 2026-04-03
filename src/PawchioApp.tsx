@@ -31,6 +31,7 @@ import {
   ViewOtherProfile,
 } from './sections/profile';
 import {
+  BuddyChatTab,
   FindPage,
   NotificationsTab,
   PetFriendlyMap,
@@ -57,6 +58,7 @@ export default function PawchioApp() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showWalkingTracker, setShowWalkingTracker] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
+  const [chatPeerUsername, setChatPeerUsername] = useState<string | null>(null);
   const [viewingProfile, setViewingProfile] = useState<{
     username: string;
     avatar: string;
@@ -386,6 +388,7 @@ export default function PawchioApp() {
     setShowCreateModal(false);
     setShowWalkingTracker(false);
     setShowEditProfile(false);
+    setChatPeerUsername(null);
     setViewingProfile(null);
     setViewedUserProfile(null);
     setUserProfile(createEmptyUserProfile());
@@ -460,7 +463,23 @@ export default function PawchioApp() {
           />
         );
       case 'find':
-        return <FindPage viewerProfile={userProfile} />;
+        return (
+          <FindPage
+            viewerProfile={userProfile}
+            onOpenChat={(peerUsername) => {
+              setChatPeerUsername(peerUsername);
+              setActiveTab('chat');
+            }}
+          />
+        );
+      case 'chat':
+        return (
+          <BuddyChatTab
+            viewerProfile={userProfile}
+            focusPeerUsername={chatPeerUsername}
+            onOpenBuddies={() => setActiveTab('find')}
+          />
+        );
       case 'map':
         return <PetFriendlyMap viewerProfile={userProfile} />;
       case 'search':

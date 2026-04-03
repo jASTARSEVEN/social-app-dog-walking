@@ -26,6 +26,7 @@ import {
   MessageCircle,
   Plus,
   Search,
+  Send,
   Star,
   Trees,
   Users,
@@ -47,8 +48,10 @@ import {
 import { useGpsLocation } from '../useGpsLocation';
 import {
   appendCustomMapMarker,
+  appendBuddyChatMessage,
   appendNotification,
   loadJoinedBuddyPostIds,
+  loadBuddyChatMessages,
   loadNotifications,
   loadCustomMapMarkers,
   loadSwipeIncomingUsernames,
@@ -61,13 +64,14 @@ import {
 } from '../localPersistence';
 import { colors, radius, spacing, typography } from '../theme';
 import {
-  fetchPublishedCommunityActivitiesFromSupabase,
-  insertCommunityActivityToSupabase,
+  fetchPublishedCommunityDiscoveryFromSupabase,
+  insertCommunityDiscoveryPostToSupabase,
 } from '../lib/activities';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
   ActivityItem,
   BuddyPost,
+  BuddyChatMessage,
   Coordinate,
   MapMarker,
   MapMarkerType,
@@ -92,6 +96,8 @@ import {
 } from '../ui';
 
 const EVENT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
+const APP_LOGO_IMAGE = require('../assets/APP Logo.jpg');
 
 function getStartOfLocalDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -202,10 +208,25 @@ function getEventDateError(value: string) {
   return null;
 }
 
-function truncateForNotification(text: string, maxLen = 56) {
-  const normalized = text.replace(/\s+/g, ' ').trim();
-  if (normalized.length <= maxLen) return normalized;
-  return `${normalized.slice(0, maxLen - 1)}…`;
+function getBuddyChatThreadKey(viewerUsername: string, peerUsername: string) {
+  return [viewerUsername.trim().toLowerCase(), peerUsername.trim().toLowerCase()]
+    .sort()
+    .join('::');
+}
+
+function formatChatMessageTime(timestamp: number) {
+  const then = new Date(timestamp).getTime();
+  if (Number.isNaN(then)) return '';
+
+  const sec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (sec < 45) return 'Just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `${day}d ago`;
+  return new Date(timestamp).toLocaleDateString();
 }
 
 type DraftMapLocation = {
@@ -448,29 +469,48 @@ export function NotificationsTab({
   );
 }
 
-export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
+export function FindPage({
+  viewerProfile,
+  onOpenChat,
+}: {
+  viewerProfile: UserProfile;
+  onOpenChat: (peerUsername: string) => void;
+}) {
   const [activeTab, setActiveTab] = useState<
     'buddies' | 'activities' | 'post-buddy' | 'post-event'
   >('buddies');
   const [showPostOptions, setShowPostOptions] = useState(false);
-  const [localBuddyPosts, setLocalBuddyPosts] = useState<BuddyPost[]>([]);
+  const [buddyPosts, setBuddyPosts] = useState<BuddyPost[]>([]);
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
+  const [buddyChatMessages, setBuddyChatMessages] = useState<BuddyChatMessage[]>([]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      return;
-    }
-
     let cancelled = false;
 
     void (async () => {
-      const result = await fetchPublishedCommunityActivitiesFromSupabase();
-      if (cancelled) return;
+      const chatMessagesPromise = loadBuddyChatMessages();
 
-      if (result.ok) {
-        setActivityItems(result.items);
+      if (isSupabaseConfigured) {
+        const [result, chatMessages] = await Promise.all([
+          fetchPublishedCommunityDiscoveryFromSupabase(),
+          chatMessagesPromise,
+        ]);
+        if (cancelled) return;
+
+        setBuddyChatMessages(chatMessages);
+        if (result.ok) {
+          setBuddyPosts(result.buddyPosts);
+          setActivityItems(result.activityItems);
+        } else {
+          showAppNotice('Could not load discovery posts', result.message);
+          setBuddyPosts([]);
+          setActivityItems([]);
+        }
       } else {
-        showAppNotice('Could not load activities', result.message);
+        const chatMessages = await chatMessagesPromise;
+        if (cancelled) return;
+        setBuddyChatMessages(chatMessages);
+        setBuddyPosts([]);
         setActivityItems([]);
       }
     })();
@@ -479,6 +519,24 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
       cancelled = true;
     };
   }, []);
+
+  const chatPeerUsernames = useMemo(() => {
+    const viewer = viewerProfile.username.trim().toLowerCase();
+    const peers = new Set<string>();
+
+    for (const message of buddyChatMessages) {
+      const from = message.fromUsername.trim();
+      const to = message.toUsername.trim();
+      if (!from || !to) continue;
+      if (from.toLowerCase() === viewer) {
+        peers.add(to);
+      } else if (to.toLowerCase() === viewer) {
+        peers.add(from);
+      }
+    }
+
+    return peers;
+  }, [buddyChatMessages, viewerProfile.username]);
 
   return (
     <>
@@ -493,6 +551,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
             <AppButton
               label="Buddies"
               variant={activeTab === 'buddies' ? 'outline' : 'ghost'}
+              size="sm"
               fullWidth
               style={[
                 styles.findTabButton,
@@ -502,8 +561,9 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
               onPress={() => setActiveTab('buddies')}
             />
             <AppButton
-              label="Activities"
+              label="Groups"
               variant={activeTab === 'activities' ? 'outline' : 'ghost'}
+              size="sm"
               fullWidth
               style={[
                 styles.findTabButton,
@@ -514,6 +574,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
             />
             <AppButton
               label="Post"
+              size="sm"
               fullWidth
               style={styles.findPostButton}
               icon={<Plus size={20} color={colors.white} />}
@@ -522,7 +583,14 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
           </View>
         </View>
 
-        {activeTab === 'buddies' ? <FindBuddiesTab posts={localBuddyPosts} viewerProfile={viewerProfile} /> : null}
+        {activeTab === 'buddies' ? (
+          <FindBuddiesTab
+            posts={buddyPosts}
+            viewerProfile={viewerProfile}
+            chatPeerUsernames={chatPeerUsernames}
+            onOpenChat={onOpenChat}
+          />
+        ) : null}
         {activeTab === 'activities' ? (
           <FindActivitiesTab items={activityItems} viewerProfile={viewerProfile} />
         ) : null}
@@ -536,11 +604,11 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
               )
             }
             onPost={(post) => {
-              setLocalBuddyPosts((current) => [post, ...current]);
+              setBuddyPosts((current) => [post, ...current]);
               setActiveTab('buddies');
               showAppNotice(
                 'Buddy search posted',
-                'Your walking buddy request is now live for the community.',
+                'Your one-on-one buddy request is now live for the community.',
               );
             }}
           />
@@ -559,7 +627,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
               setActiveTab('activities');
               showAppNotice(
                 'Activity published',
-                'Your new event is now visible in local discovery.',
+                'Your new group activity is now visible in discovery.',
               );
             }}
           />
@@ -577,7 +645,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
         </Text>
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
           <AppButton
-            label="Post a Buddies Search"
+            label="Post a 1-on-1 Buddy Search"
             variant="outline"
             icon={<Users size={22} color={colors.primary} />}
             style={styles.modalOptionButton}
@@ -587,7 +655,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
             }}
           />
           <AppButton
-            label="Post an Event"
+            label="Post a Group Activity"
             icon={<Calendar size={22} color={colors.white} />}
             style={styles.modalOptionButton}
             onPress={() => {
@@ -604,15 +672,17 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
 function FindBuddiesTab({
   posts,
   viewerProfile,
+  chatPeerUsernames,
+  onOpenChat,
 }: {
   posts: BuddyPost[];
   viewerProfile: UserProfile;
+  chatPeerUsernames: Set<string>;
+  onOpenChat: (peerUsername: string) => void;
 }) {
   const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [joinedIds, setJoinedIds] = useState<string[]>([]);
-  const [messageTarget, setMessageTarget] = useState<BuddyPost | null>(null);
-  const [messageText, setMessageText] = useState('');
   const [passedSwipeIds, setPassedSwipeIds] = useState<Set<string>>(() => new Set());
   const [likedSwipeIds, setLikedSwipeIds] = useState<Set<string>>(() => new Set());
   const [matchUsernames, setMatchUsernames] = useState<Set<string>>(() => new Set());
@@ -706,43 +776,6 @@ function FindBuddiesTab({
     });
   };
 
-  const sendMessage = () => {
-    const nextMessage = messageText.trim();
-    if (!messageTarget || !nextMessage) {
-      showAppNotice(
-        'Write a message',
-        'Add a quick note before sending your buddy request.',
-      );
-      return;
-    }
-
-    if (!matchUsernames.has(messageTarget.username)) {
-      showAppNotice(
-        'Match required',
-        'Swipe right on each other in Buddy swipe to unlock messaging.',
-      );
-      return;
-    }
-
-    showAppNotice(
-      'Buddy message sent',
-      `Your message to ${messageTarget.username} is ready to go.`,
-    );
-
-    void appendNotification({
-      id: `notif-buddy-message-${Date.now()}`,
-      type: 'comment',
-      username: messageTarget.username,
-      userAvatar: messageTarget.userAvatar,
-      message: `you: "${truncateForNotification(nextMessage)}"`,
-      timestamp: 'Just now',
-      postImage: messageTarget.userAvatar,
-    });
-
-    setMessageText('');
-    setMessageTarget(null);
-  };
-
   return (
     <>
       <View style={styles.findSection}>
@@ -760,8 +793,8 @@ function FindBuddiesTab({
 
         <InfoBanner
           icon={<Dog size={18} color={colors.primary} />}
-          title="Find Your Perfect Walking Buddy"
-          description="Connect with nearby pet owners for walks, playtime, and adventures!"
+          title="Find 1-on-1 Walking Buddies"
+          description="Connect with nearby pet owners for private walks, playtime, and adventures!"
         />
 
         <SwipeBuddyDeck
@@ -842,6 +875,38 @@ function FindBuddiesTab({
                   <Text style={styles.findMessage}>{post.message}</Text>
 
                   <View style={styles.findActionRow}>
+                    {(() => {
+                      const canOpenChat =
+                        matchUsernames.has(post.username) ||
+                        chatPeerUsernames.has(post.username);
+
+                      return (
+                        <AppButton
+                          label="Chat"
+                          variant={canOpenChat ? 'primary' : 'outline'}
+                          icon={
+                            <MessageCircle
+                              size={16}
+                              color={canOpenChat ? colors.white : colors.primary}
+                            />
+                          }
+                          fullWidth
+                          style={{ flex: 1 }}
+                          disabled={isOwnPost}
+                          onPress={() => {
+                            if (!canOpenChat) {
+                              showAppNotice(
+                                'Match required',
+                                'Swipe right on each other in Buddy swipe to unlock 1:1 chat.',
+                              );
+                              return;
+                            }
+
+                            onOpenChat(post.username);
+                          }}
+                        />
+                      );
+                    })()}
                     <AppButton
                       label={isOwnPost ? 'Your Post' : joined ? 'Joined' : 'Join Walk'}
                       icon={<CheckCircle size={16} color={colors.white} />}
@@ -850,15 +915,6 @@ function FindBuddiesTab({
                       style={{ flex: 1 }}
                       disabled={isOwnPost}
                       onPress={() => toggleJoin(post)}
-                    />
-                    <AppButton
-                      label="Message"
-                      variant="outline"
-                      icon={<MessageCircle size={16} color={colors.primary} />}
-                      fullWidth
-                      style={{ flex: 1 }}
-                      disabled={isOwnPost}
-                      onPress={() => setMessageTarget(post)}
                     />
                   </View>
                 </Card>
@@ -870,7 +926,7 @@ function FindBuddiesTab({
             <Users size={24} color={colors.primary} />
             <Text style={styles.emptyStateTitle}>No buddy posts yet</Text>
             <Text style={styles.emptyStateBody}>
-              Post your own walking buddy request to start the community board.
+              Post your own one-on-one walking buddy request to start the community board.
             </Text>
           </Card>
         )}
@@ -883,7 +939,7 @@ function FindBuddiesTab({
       >
         <Text style={styles.modalDialogTitle}>Buddy filters</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Jump straight to the type of walking match you want to browse.
+          Jump straight to the type of one-on-one walking match you want to browse.
         </Text>
         <View style={styles.dialogChipWrap}>
           <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
@@ -899,51 +955,374 @@ function FindBuddiesTab({
         />
       </AppModal>
 
-      <AppModal
-        visible={!!messageTarget}
-        onClose={() => setMessageTarget(null)}
-        presentation="center"
-      >
-        {messageTarget ? (
-          <View style={{ gap: spacing.md }}>
-            <Text style={styles.modalDialogTitle}>Message {messageTarget.username}</Text>
-            <Text style={styles.modalDialogSubtitle}>
-              Reach out about walking with {messageTarget.petName} at {messageTarget.location}.
-            </Text>
-            {!matchUsernames.has(messageTarget.username) ? (
-              <Text style={styles.modalDialogSubtitle}>
-                Mutual swipe likes are required before messages can be sent.
-              </Text>
-            ) : null}
-            <InputField
-              label="Message"
-              value={messageText}
-              onChangeText={setMessageText}
-              placeholder="Hi! We'd love to join your walk."
-              multiline
-              numberOfLines={4}
-              editable={matchUsernames.has(messageTarget.username)}
-            />
-            <View style={styles.formActionRow}>
-              <AppButton
-                label="Close"
-                variant="outline"
-                fullWidth
-                style={{ flex: 1 }}
-                onPress={() => setMessageTarget(null)}
-              />
-              <AppButton
-                label="Send"
-                fullWidth
-                style={{ flex: 1 }}
-                disabled={!matchUsernames.has(messageTarget.username)}
-                onPress={sendMessage}
-              />
-            </View>
-          </View>
-        ) : null}
-      </AppModal>
     </>
+  );
+}
+
+export function BuddyChatTab({
+  viewerProfile,
+  focusPeerUsername,
+  onOpenBuddies,
+}: {
+  viewerProfile: UserProfile;
+  focusPeerUsername: string | null;
+  onOpenBuddies: () => void;
+}) {
+  const [messages, setMessages] = useState<BuddyChatMessage[]>([]);
+  const [selectedPeerUsername, setSelectedPeerUsername] = useState<string | null>(
+    focusPeerUsername,
+  );
+  const [draftMessage, setDraftMessage] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadBuddyChatMessages()
+      .then((nextMessages) => {
+        if (cancelled) return;
+        setMessages(nextMessages);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMessages([]);
+        setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (focusPeerUsername?.trim()) {
+      setSelectedPeerUsername(focusPeerUsername.trim());
+    }
+  }, [focusPeerUsername]);
+
+  const threadSummaries = useMemo(() => {
+    const viewer = viewerProfile.username.trim();
+    const peers = new Map<string, { peerUsername: string; messages: BuddyChatMessage[] }>();
+
+    for (const message of messages) {
+      const isViewerInThread =
+        message.fromUsername === viewer || message.toUsername === viewer;
+      if (!isViewerInThread) continue;
+
+      const peerUsername =
+        message.fromUsername === viewer ? message.toUsername : message.fromUsername;
+      const key = peerUsername.trim().toLowerCase();
+      if (!key) continue;
+
+      const existing = peers.get(key);
+      if (existing) {
+        existing.messages.push(message);
+      } else {
+        peers.set(key, { peerUsername, messages: [message] });
+      }
+    }
+
+    return Array.from(peers.values())
+      .map(({ peerUsername, messages: threadMessages }) => {
+        const sortedMessages = [...threadMessages].sort(
+          (a, b) => a.createdAt - b.createdAt,
+        );
+        const lastMessage = sortedMessages[sortedMessages.length - 1];
+        return {
+          peerUsername,
+          messages: sortedMessages,
+          lastMessage,
+          lastActivityAt: lastMessage?.createdAt ?? sortedMessages[0]?.createdAt ?? 0,
+        };
+      })
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  }, [messages, viewerProfile.username]);
+
+  useEffect(() => {
+    if (!threadSummaries.length) {
+      setSelectedPeerUsername(null);
+      return;
+    }
+
+    const selectedExists = selectedPeerUsername
+      ? threadSummaries.some(
+          (thread) =>
+            thread.peerUsername.trim().toLowerCase() ===
+            selectedPeerUsername.trim().toLowerCase(),
+        )
+      : false;
+
+    if (!selectedPeerUsername || !selectedExists) {
+      setSelectedPeerUsername(threadSummaries[0].peerUsername);
+    }
+  }, [threadSummaries, selectedPeerUsername]);
+
+  const selectedThread = useMemo(
+    () =>
+      selectedPeerUsername
+        ? threadSummaries.find(
+            (thread) =>
+              thread.peerUsername.trim().toLowerCase() ===
+              selectedPeerUsername.trim().toLowerCase(),
+          ) ?? null
+        : null,
+    [selectedPeerUsername, threadSummaries],
+  );
+
+  const selectedThreadMessages = useMemo(() => {
+    if (!selectedThread) return [];
+    const threadKey = getBuddyChatThreadKey(
+      viewerProfile.username,
+      selectedThread.peerUsername,
+    );
+
+    return messages
+      .filter((message) => {
+        const messageKey = getBuddyChatThreadKey(
+          message.fromUsername,
+          message.toUsername,
+        );
+        return messageKey === threadKey;
+      })
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }, [messages, selectedThread, viewerProfile.username]);
+
+  const handleSendMessage = async () => {
+    const nextMessage = draftMessage.trim();
+    if (!selectedThread) {
+      showAppNotice('Pick a chat', 'Choose a matched buddy to start chatting.');
+      return;
+    }
+    if (!nextMessage) {
+      showAppNotice('Write a message', 'Type a quick note before sending.');
+      return;
+    }
+
+    const message: BuddyChatMessage = {
+      id: `chat-${Date.now()}`,
+      fromUsername: viewerProfile.username,
+      toUsername: selectedThread.peerUsername,
+      body: nextMessage,
+      createdAt: Date.now(),
+    };
+
+    try {
+      const persisted = await appendBuddyChatMessage(message);
+      setMessages(persisted);
+      setDraftMessage('');
+      showAppNotice(
+        'Message sent',
+        `Your 1:1 chat with ${selectedThread.peerUsername} is updated.`,
+      );
+    } catch (error) {
+      showAppNotice(
+        'Could not send message',
+        error instanceof Error ? error.message : 'Please try again in a moment.',
+      );
+    }
+  };
+
+  return (
+    <ScreenScrollView
+      backgroundColor={colors.background}
+      contentContainerStyle={styles.chatScreenContent}
+    >
+      <InfoBanner
+        icon={
+          <Image
+            source={BRAND_LOGO_IMAGE}
+            resizeMode="cover"
+            style={styles.chatInfoLogo}
+          />
+        }
+        title="1:1 Chat"
+        description="Private chat with your matched walking buddies."
+      />
+
+      {loading ? (
+        <Card style={styles.emptyStateCard}>
+          <Text style={styles.emptyStateTitle}>Loading chats</Text>
+          <Text style={styles.emptyStateBody}>
+            We’re pulling in your matched conversations.
+          </Text>
+        </Card>
+      ) : threadSummaries.length ? (
+        <View style={styles.chatLayout}>
+          <View style={styles.chatThreadList}>
+            <Text style={styles.formTitle}>Your threads</Text>
+            {threadSummaries.map((thread) => {
+              const isSelected =
+                selectedThread?.peerUsername.trim().toLowerCase() ===
+                thread.peerUsername.trim().toLowerCase();
+              const preview = thread.lastMessage?.body?.trim();
+              return (
+                <Pressable
+                  key={thread.peerUsername}
+                  onPress={() => setSelectedPeerUsername(thread.peerUsername)}
+                >
+                  <Card
+                    style={[
+                      styles.chatThreadCard,
+                      isSelected && styles.chatThreadCardSelected,
+                    ]}
+                  >
+                    <Avatar
+                      label={thread.peerUsername}
+                      size={46}
+                      borderColor={isSelected ? colors.primary : colors.primaryBorder}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.chatThreadHeader}>
+                        <Text style={styles.chatThreadName}>{thread.peerUsername}</Text>
+                        {isSelected ? <Badge label="Active" variant="primary" /> : null}
+                      </View>
+                      <Text style={styles.chatThreadPreview} numberOfLines={2}>
+                        {preview
+                          ? `${
+                              thread.lastMessage?.fromUsername === viewerProfile.username
+                                ? 'You'
+                                : thread.peerUsername
+                            }: ${preview}`
+                          : 'Say hello to start the conversation.'}
+                      </Text>
+                      <Text style={styles.chatThreadTime}>
+                        {formatChatMessageTime(thread.lastActivityAt)}
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color={colors.textSoft} />
+                  </Card>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Card style={styles.chatConversationCard}>
+            {selectedThread ? (
+              <>
+                <View style={styles.chatConversationHeader}>
+                  <View style={styles.chatConversationLogoWrap}>
+                    <Image
+                      source={APP_LOGO_IMAGE}
+                      resizeMode="cover"
+                      style={styles.chatConversationLogo}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.chatConversationTitle}>
+                      Chat with {selectedThread.peerUsername}
+                    </Text>
+                    <Text style={styles.chatConversationSubtitle}>
+                      Real 1:1 thread from Supabase
+                    </Text>
+                  </View>
+                  <AppButton
+                    label="Buddies"
+                    variant="outline"
+                    size="sm"
+                    onPress={onOpenBuddies}
+                  />
+                </View>
+
+                <ScrollView
+                  style={styles.chatMessagesScroll}
+                  contentContainerStyle={styles.chatMessagesList}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  {selectedThreadMessages.length ? (
+                    selectedThreadMessages.map((message) => {
+                      const isMine = message.fromUsername === viewerProfile.username;
+                      return (
+                        <View
+                          key={message.id}
+                          style={[
+                            styles.chatBubble,
+                            isMine ? styles.chatBubbleOwn : styles.chatBubblePeer,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.chatBubbleText,
+                              isMine ? styles.chatBubbleTextOwn : styles.chatBubbleTextPeer,
+                            ]}
+                          >
+                            {message.body}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.chatBubbleTime,
+                              isMine ? styles.chatBubbleTimeOwn : styles.chatBubbleTimePeer,
+                            ]}
+                          >
+                            {formatChatMessageTime(message.createdAt)}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  ) : (
+                    <View style={styles.chatEmptyMessages}>
+                      <MessageCircle size={28} color={colors.textSoft} />
+                      <Text style={styles.emptyStateTitle}>No messages yet</Text>
+                      <Text style={styles.emptyStateBody}>
+                        Send the first message and start planning a walk.
+                      </Text>
+                    </View>
+                  )}
+                </ScrollView>
+
+                <View style={styles.chatComposer}>
+                  <InputField
+                    label="Message"
+                    value={draftMessage}
+                    onChangeText={setDraftMessage}
+                    placeholder="Say hi and plan the next walk..."
+                    multiline
+                    numberOfLines={3}
+                  />
+                  <AppButton
+                    label="Send Message"
+                    icon={<Send size={16} color={colors.white} />}
+                    fullWidth
+                    onPress={() => void handleSendMessage()}
+                  />
+                </View>
+              </>
+            ) : (
+              <View style={styles.chatEmptyMessages}>
+                <View style={styles.chatEmptyLogoWrap}>
+                  <Image
+                    source={APP_LOGO_IMAGE}
+                    resizeMode="cover"
+                    style={styles.chatEmptyLogo}
+                  />
+                </View>
+                <Text style={styles.emptyStateTitle}>No chat selected</Text>
+                <Text style={styles.emptyStateBody}>
+                  Choose one of your matched buddies to open a private conversation.
+                </Text>
+                <AppButton label="Browse Buddies" onPress={onOpenBuddies} />
+              </View>
+            )}
+          </Card>
+        </View>
+      ) : (
+        <Card style={styles.emptyStateCard}>
+          <View style={styles.chatEmptyLogoWrap}>
+            <Image
+              source={APP_LOGO_IMAGE}
+              resizeMode="cover"
+              style={styles.chatEmptyLogo}
+            />
+          </View>
+          <Text style={styles.emptyStateTitle}>No chats yet</Text>
+          <Text style={styles.emptyStateBody}>
+            Your real Supabase conversations will appear here once you message a buddy.
+          </Text>
+          <AppButton label="Go to Buddies" onPress={onOpenBuddies} />
+        </Card>
+      )}
+    </ScreenScrollView>
   );
 }
 
@@ -1027,7 +1406,7 @@ function FindActivitiesTab({
             <Calendar size={24} color={colors.primary} />
             <Text style={styles.emptyStateTitle}>No activities published yet</Text>
             <Text style={styles.emptyStateBody}>
-              Create the first meetup, playdate, or walk to populate discovery.
+              Create the first group meetup, playdate, or walk to populate discovery.
             </Text>
           </Card>
         )}
@@ -1149,6 +1528,33 @@ function PostBuddySearchTab({
     () => buildGalleryImages(viewerProfile),
     [viewerProfile],
   );
+  const primaryPet = viewerProfile.pets[0];
+  const petSizeLabel =
+    petSize === 'small'
+      ? 'Small'
+      : petSize === 'medium'
+        ? 'Medium'
+        : petSize === 'large'
+          ? 'Large'
+          : petSize === 'xlarge'
+            ? 'Extra Large'
+            : 'Flexible';
+  const travelDistanceLabel =
+    travelDistance === '1'
+      ? '1 mi radius'
+      : travelDistance === '3'
+        ? '3 mi radius'
+        : travelDistance === '5'
+          ? '5 mi radius'
+          : travelDistance === '10'
+            ? '10 mi radius'
+            : 'Flexible distance';
+  const daysLabel = selectedDays.length === 7 ? 'Any day' : selectedDays.join('/');
+  const walkTimeLabel = walkTime?.replace(/-/g, ' ');
+  const paceLabel = lookingFor === 'any' ? 'Flexible' : 'Matched';
+  const petImage = selectedPhoto || primaryPet?.image || viewerProfile.avatar;
+  const petName = primaryPet?.name || 'Your pet';
+  const petBreed = primaryPet?.breed || 'Companion pet';
 
   const toggleDay = (day: string) => {
     setSelectedDays((current) =>
@@ -1171,7 +1577,51 @@ function PostBuddySearchTab({
     setIsPublic(true);
   };
 
-  const handlePublish = () => {
+  const buildBuddyPost = (id: string, posted: string): BuddyPost => ({
+    id,
+    username: viewerProfile.username,
+    userAvatar: viewerProfile.avatar,
+    petImage: petImage || undefined,
+    petName,
+    petBreed,
+    petSize: petSizeLabel,
+    location: location.trim(),
+    time: walkTimeLabel || 'TBD',
+    date: daysLabel,
+    message: about.trim(),
+    distance: travelDistanceLabel,
+    posted,
+    pace: paceLabel,
+  });
+
+  const buildSupabasePayload = (status: 'draft' | 'published') => ({
+    kind: 'buddy' as const,
+    status,
+    title: title.trim() || (status === 'draft' ? 'Draft buddy search' : ''),
+    activityType: petType,
+    description: about.trim() || undefined,
+    activityDate: daysLabel || undefined,
+    activityTime: walkTimeLabel || undefined,
+    locationText: location.trim(),
+    latitude: null,
+    longitude: null,
+    maxParticipants: null,
+    petRequirements: lookingFor,
+    imageUrl: petImage || undefined,
+    isPublic,
+    metadata: {
+      petName,
+      petBreed,
+      petImage,
+      petSize: petSizeLabel,
+      daysLabel,
+      walkTime: walkTimeLabel || '',
+      travelDistanceLabel,
+      paceLabel,
+    },
+  });
+
+  const handlePublish = async () => {
     if (
       !title.trim() ||
       !about.trim() ||
@@ -1188,43 +1638,18 @@ function PostBuddySearchTab({
       return;
     }
 
-    onPost({
-      id: `buddy-${Date.now()}`,
-      username: viewerProfile.username,
-      userAvatar: viewerProfile.avatar,
-      petImage: selectedPhoto || viewerProfile.pets[0]?.image || viewerProfile.avatar,
-      petName: viewerProfile.pets[0]?.name || 'Your pet',
-      petBreed: viewerProfile.pets[0]?.breed || 'Companion pet',
-      petSize:
-        petSize === 'small'
-          ? 'Small'
-          : petSize === 'medium'
-            ? 'Medium'
-            : petSize === 'large'
-              ? 'Large'
-              : petSize === 'xlarge'
-                ? 'Extra Large'
-                : 'Flexible',
-      location: location.trim(),
-      time: walkTime.replace(/-/g, ' '),
-      date:
-        selectedDays.length === 7
-          ? 'Any day'
-          : selectedDays.join('/'),
-      message: about.trim(),
-      distance:
-        travelDistance === '1'
-          ? '1 mi radius'
-          : travelDistance === '3'
-            ? '3 mi radius'
-            : travelDistance === '5'
-              ? '5 mi radius'
-              : travelDistance === '10'
-                ? '10 mi radius'
-                : 'Flexible distance',
-      posted: 'Just now',
-      pace: lookingFor === 'any' ? 'Flexible' : 'Matched',
-    });
+    if (isSupabaseConfigured) {
+      const result = await insertCommunityDiscoveryPostToSupabase(buildSupabasePayload('published'));
+      if (!result.ok) {
+        showAppNotice('Could not publish buddy search', result.message);
+        return;
+      }
+      onPost(buildBuddyPost(result.id, 'Just now'));
+      resetForm();
+      return;
+    }
+
+    onPost(buildBuddyPost(`buddy-${Date.now()}`, 'Just now'));
     resetForm();
   };
 
@@ -1235,13 +1660,27 @@ function PostBuddySearchTab({
     setShowPhotoPicker(false);
   };
 
+  const handleSaveDraft = async () => {
+    if (isSupabaseConfigured) {
+      const result = await insertCommunityDiscoveryPostToSupabase(buildSupabasePayload('draft'));
+      if (!result.ok) {
+        showAppNotice('Could not save draft', result.message);
+        return;
+      }
+      onSaveDraft(title.trim());
+      return;
+    }
+
+    onSaveDraft(title.trim());
+  };
+
   return (
     <>
       <View style={styles.formScreen}>
       <InfoBanner
         icon={<Users size={18} color={colors.white} />}
-        title="Find Walking Buddies"
-        description="Post your availability and preferences to find perfect walking companions for your pet!"
+        title="Find 1-on-1 Walking Buddies"
+        description="Post your availability and preferences to find a perfect walking companion for your pet!"
         color={colors.primary}
         backgroundColor="#E8EEFF"
       />
@@ -1395,7 +1834,7 @@ function PostBuddySearchTab({
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
-            onPress={() => onSaveDraft(title.trim())}
+            onPress={() => void handleSaveDraft()}
           />
           <AppButton
             label="Post Buddy Search"
@@ -1586,6 +2025,7 @@ function PostActivityTab({
   };
 
   const buildSupabasePayload = (status: 'draft' | 'published') => ({
+    kind: 'activity' as const,
     status,
     title: title.trim() || (status === 'draft' ? 'Draft activity' : ''),
     activityType,
@@ -1604,6 +2044,9 @@ function PostActivityTab({
     petRequirements: requirements,
     imageUrl: selectedPhoto,
     isPublic,
+    metadata: {
+      coverImage: selectedPhoto || '',
+    },
   });
 
   const handlePickPhotoFromDevice = async () => {
@@ -1615,7 +2058,7 @@ function PostActivityTab({
 
   const handleSaveDraft = async () => {
     if (isSupabaseConfigured) {
-      const result = await insertCommunityActivityToSupabase(buildSupabasePayload('draft'));
+      const result = await insertCommunityDiscoveryPostToSupabase(buildSupabasePayload('draft'));
       if (!result.ok) {
         showAppNotice('Could not save draft', result.message);
         return;
@@ -1649,7 +2092,7 @@ function PostActivityTab({
     let nextId = `activity-${Date.now()}`;
 
     if (isSupabaseConfigured) {
-      const result = await insertCommunityActivityToSupabase(buildSupabasePayload('published'));
+      const result = await insertCommunityDiscoveryPostToSupabase(buildSupabasePayload('published'));
       if (!result.ok) {
         showAppNotice('Could not publish activity', result.message);
         return;
@@ -1684,7 +2127,7 @@ function PostActivityTab({
       <View style={styles.formScreen}>
       <InfoBanner
         icon={<Calendar size={18} color={colors.white} />}
-        title="Create an Activity or Event"
+        title="Create a Group Activity"
         description="Organize playdates, group walks, cafe meetups, or any pet-friendly gathering!"
         color={colors.primary}
         backgroundColor="#E8EEFF"
@@ -2909,6 +3352,157 @@ const styles = StyleSheet.create({
   },
   findPostButton: {
     flex: 1,
+  },
+  chatLayout: {
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  chatThreadList: {
+    gap: spacing.sm,
+  },
+  chatThreadCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+  },
+  chatThreadCardSelected: {
+    borderColor: colors.primary,
+    backgroundColor: '#F7F9FF',
+  },
+  chatScreenContent: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
+    paddingBottom: spacing.xl,
+    gap: spacing.md,
+  },
+  chatThreadHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  chatThreadName: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  chatThreadPet: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  chatThreadPreview: {
+    ...typography.body,
+    color: colors.text,
+    marginTop: 6,
+  },
+  chatThreadTime: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+  chatConversationCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  chatConversationLogoWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatConversationLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  chatConversationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  chatConversationTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  chatConversationSubtitle: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  chatMessagesScroll: {
+    maxHeight: 360,
+  },
+  chatMessagesList: {
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  chatBubble: {
+    maxWidth: '88%',
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: 4,
+  },
+  chatBubbleOwn: {
+    alignSelf: 'flex-end',
+    backgroundColor: colors.primary,
+  },
+  chatBubblePeer: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surfaceMuted,
+  },
+  chatBubbleText: {
+    ...typography.body,
+  },
+  chatBubbleTextOwn: {
+    color: colors.white,
+  },
+  chatBubbleTextPeer: {
+    color: colors.text,
+  },
+  chatBubbleTime: {
+    ...typography.caption,
+  },
+  chatBubbleTimeOwn: {
+    color: '#E8EEFF',
+  },
+  chatBubbleTimePeer: {
+    color: colors.textMuted,
+  },
+  chatComposer: {
+    gap: spacing.sm,
+  },
+  chatEmptyMessages: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.md,
+  },
+  chatEmptyLogoWrap: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatEmptyLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  chatInfoLogo: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
   },
   findSection: {
     paddingVertical: spacing.lg,
