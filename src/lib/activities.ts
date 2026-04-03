@@ -1,4 +1,4 @@
-import type { ActivityItem } from '../types';
+import type { ActivityItem, BuddyPost } from '../types';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 export type CommunityActivityStatus = 'draft' | 'published';
@@ -95,6 +95,25 @@ export function mapActivityRowToItem(row: ActivityRowWithAuthor): ActivityItem {
     petRequirement: slugToLabel(row.pet_requirements, 'All pets welcome'),
     distance: distanceLabel(row.latitude, row.longitude, row.created_at),
     image: row.image_url?.trim() || undefined,
+  };
+}
+
+/** Map a community activity into the Find → Buddies card shape (same Supabase source as Activities). */
+export function activityItemToBuddyPost(item: ActivityItem): BuddyPost {
+  return {
+    id: item.id,
+    username: item.organizer,
+    userAvatar: item.organizerAvatar,
+    petName: item.title,
+    petBreed: item.type,
+    petSize: item.petRequirement,
+    location: item.location,
+    time: item.time,
+    date: item.date,
+    message: item.description,
+    distance: item.distance,
+    posted: 'Community',
+    pace: 'Meetup',
   };
 }
 

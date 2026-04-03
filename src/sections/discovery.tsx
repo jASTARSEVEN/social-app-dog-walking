@@ -30,7 +30,6 @@ import {
 } from 'lucide-react-native';
 import {
   activities,
-  buddyPosts,
   currentUser,
   mapMarkers,
   mockPosts,
@@ -44,6 +43,7 @@ import {
 } from '../actions';
 import { colors, radius, spacing, typography } from '../theme';
 import {
+  activityItemToBuddyPost,
   fetchPublishedCommunityActivitiesFromSupabase,
   insertCommunityActivityToSupabase,
 } from '../lib/activities';
@@ -224,9 +224,14 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
     'buddies' | 'activities' | 'post-buddy' | 'post-event'
   >('buddies');
   const [showPostOptions, setShowPostOptions] = useState(false);
-  const [buddyItems, setBuddyItems] = useState<BuddyPost[]>(buddyPosts);
+  const [localBuddyPosts, setLocalBuddyPosts] = useState<BuddyPost[]>([]);
   const [activityItems, setActivityItems] = useState<ActivityItem[]>(() =>
     isSupabaseConfigured ? [] : activities,
+  );
+
+  const buddyItems = useMemo(
+    () => [...localBuddyPosts, ...activityItems.map(activityItemToBuddyPost)],
+    [localBuddyPosts, activityItems],
   );
 
   useEffect(() => {
@@ -306,7 +311,7 @@ export function FindPage({ viewerProfile }: { viewerProfile: UserProfile }) {
               )
             }
             onPost={(post) => {
-              setBuddyItems((current) => [post, ...current]);
+              setLocalBuddyPosts((current) => [post, ...current]);
               setActiveTab('buddies');
               showAppNotice(
                 'Buddy search posted',
