@@ -76,7 +76,9 @@ export function AppMap({
               lat: DEFAULT_COORDINATE.latitude,
               lng: DEFAULT_COORDINATE.longitude,
             },
-            zoom: 13,
+            // Slightly closer default zoom so single-point views (like live walking)
+            // feel more informative without needing manual zoom.
+            zoom: 14,
             mapTypeControl: false,
             streetViewControl: false,
             fullscreenControl: false,
@@ -184,6 +186,29 @@ export function AppMap({
           icon: buildDotIcon(maps, colors.primary),
         }),
       );
+
+      const accuracyMeters =
+        typeof userLocation.accuracy === 'number' && Number.isFinite(userLocation.accuracy)
+          ? Math.max(userLocation.accuracy, 10)
+          : 25;
+
+      // Visual accuracy ring around the user dot to make it easier to
+      // understand the approximate area covered by the current GPS fix.
+      nextObjects.push(
+        new maps.Circle({
+          map,
+          center: {
+            lat: userLocation.latitude,
+            lng: userLocation.longitude,
+          },
+          radius: accuracyMeters,
+          strokeColor: colors.primary,
+          strokeOpacity: 0.35,
+          strokeWeight: 1.5,
+          fillColor: colors.primary,
+          fillOpacity: 0.08,
+        }),
+      );
     }
 
     if (route.length > 1) {
@@ -217,7 +242,9 @@ export function AppMap({
         lat: fitPoints[0].latitude,
         lng: fitPoints[0].longitude,
       });
-      map.setZoom(14);
+      // When we only have a single point (e.g., your live location),
+      // zoom in further so the map feels less "blank" and more useful.
+      map.setZoom(16);
       return;
     }
 

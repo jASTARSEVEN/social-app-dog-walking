@@ -274,6 +274,21 @@ export function EnhancedWalkingTracker({
     void startWatching({
       filterReliablePoints: true,
       onLocation: (nextLocation) => {
+        // Debug logging for live GPS updates during walks (web / native console).
+        // Helps verify raw location, accuracy, and derived stats.
+        // Safe to leave enabled in development; remove or gate behind a flag for production if noisy.
+        // eslint-disable-next-line no-console
+        console.log('WalkingTracker location update', {
+          coords: {
+            latitude: nextLocation.latitude,
+            longitude: nextLocation.longitude,
+          },
+          accuracy: nextLocation.accuracy,
+          speed: nextLocation.speed,
+          heading: nextLocation.heading,
+          timestamp: nextLocation.timestamp,
+        });
+
         setCurrentAccuracy(nextLocation.accuracy ?? null);
         setCurrentRoute((current) => {
           const previous = current[current.length - 1];
@@ -282,7 +297,16 @@ export function EnhancedWalkingTracker({
           }
 
           const nextRoute = current.length === 0 ? [nextLocation] : [...current, nextLocation];
-          setCurrentDistanceMeters(calculateRouteDistanceMeters(nextRoute));
+          const nextDistance = calculateRouteDistanceMeters(nextRoute);
+          setCurrentDistanceMeters(nextDistance);
+
+          // eslint-disable-next-line no-console
+          console.log('WalkingTracker derived stats', {
+            routePoints: nextRoute.length,
+            distanceMeters: nextDistance,
+            distanceKm: nextDistance / 1000,
+            durationSeconds: currentDuration,
+          });
           return nextRoute;
         });
       },

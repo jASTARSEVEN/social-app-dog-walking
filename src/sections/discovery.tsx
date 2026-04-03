@@ -2079,11 +2079,20 @@ function ActivityCard({
   onViewDetails: () => void;
 }) {
   const participantCount = activity.currentParticipants + (joined ? 1 : 0);
+  const [imageError, setImageError] = useState(false);
+  const fallbackDogImage = currentUser.pets[0]?.image || mockPosts[0]?.image || '';
+  const activityImageUri = (activity.image || '').trim();
+  const headerImageUri = !imageError && activityImageUri ? activityImageUri : fallbackDogImage;
 
   return (
     <Card style={styles.activityCard}>
-      {activity.image ? (
-        <Image source={{ uri: activity.image }} style={styles.activityImage} resizeMode="cover" />
+      {headerImageUri ? (
+        <Image
+          source={{ uri: headerImageUri }}
+          style={styles.activityImage}
+          resizeMode="cover"
+          onError={() => setImageError(true)}
+        />
       ) : null}
 
       <View style={styles.activityBody}>
