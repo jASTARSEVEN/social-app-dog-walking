@@ -95,6 +95,53 @@ const presetLocations = [
   },
 ];
 
+const EVENT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function normalizeEventDateInput(value: string) {
+  const digitsOnly = value.replace(/\D/g, '').slice(0, 8);
+  const year = digitsOnly.slice(0, 4);
+  const month = digitsOnly.slice(4, 6);
+  const day = digitsOnly.slice(6, 8);
+
+  return [year, month, day].filter(Boolean).join('-');
+}
+
+function getStartOfLocalDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function getEventDateError(value: string) {
+  const trimmedValue = value.trim();
+  if (!trimmedValue) {
+    return 'Enter a date in YYYY-MM-DD format.';
+  }
+
+  const match = EVENT_DATE_PATTERN.exec(trimmedValue);
+  if (!match) {
+    return 'Use the YYYY-MM-DD format.';
+  }
+
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const parsedDate = new Date(year, month - 1, day);
+
+  if (
+    parsedDate.getFullYear() !== year ||
+    parsedDate.getMonth() !== month - 1 ||
+    parsedDate.getDate() !== day
+  ) {
+    return 'Enter a real calendar date.';
+  }
+
+  if (getStartOfLocalDay(parsedDate) < getStartOfLocalDay(new Date())) {
+    return 'Choose today or a future date.';
+  }
+
+  return null;
+}
+
 export function SearchTab({
   posts,
   onBack,
@@ -1040,6 +1087,8 @@ function PostActivityTab({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState('');
+  const [dateTouched, setDateTouched] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [time, setTime] = useState('');
   const [location, setLocation] = useState('');
   const [maxParticipants, setMaxParticipants] = useState('');
@@ -1049,12 +1098,16 @@ function PostActivityTab({
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<(typeof presetLocations)[number] | null>(null);
+  const dateError =
+    dateTouched || submitAttempted ? getEventDateError(date) : null;
 
   const resetForm = () => {
     setIsPublic(true);
     setTitle('');
     setDescription('');
     setDate('');
+    setDateTouched(false);
+    setSubmitAttempted(false);
     setTime('');
     setLocation('');
     setMaxParticipants('');
@@ -1202,9 +1255,14 @@ function PostActivityTab({
             <InputField
               label="Date *"
               value={date}
-              onChangeText={setDate}
+              onChangeText={(nextValue) => {
+                setDate(normalizeEventDateInput(nextValue));
+              }}
+              onBlur={() => setDateTouched(true)}
               placeholder="YYYY-MM-DD"
               icon={<Calendar size={16} color={colors.textSoft} />}
+              autoCapitalize="none"
+              errorText={dateError ?? undefined}
             />
           </View>
           <View style={{ flex: 1 }}>
