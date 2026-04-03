@@ -1,6 +1,15 @@
 export type BottomTab = 'home' | 'find' | 'map' | 'profile';
 export type AppTab = BottomTab | 'search' | 'notifications';
 
+export interface Coordinate {
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  speed?: number | null;
+  heading?: number | null;
+  timestamp?: number | null;
+}
+
 export interface Education {
   degree: string;
   school: string;
@@ -121,6 +130,16 @@ export interface MapMarker {
   distance: string;
   description: string;
   facilities: string[];
+}
+
+export interface WalkHistoryEntry {
+  id: string;
+  startedAt: string;
+  endedAt: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  calories: number;
+  route: Coordinate[];
 }
 
 export interface Achievement {

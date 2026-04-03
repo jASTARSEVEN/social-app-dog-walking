@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react-native';
+import { AppMap } from '../components/AppMap';
 import {
   monthlyDistanceData,
   paceTrendData,
@@ -22,8 +23,16 @@ import {
   weeklyDistanceData,
   weeklyDurationData,
 } from '../data';
+import { appendWalkHistory, loadWalkHistory } from '../localPersistence';
+import {
+  calculateRouteDistanceMeters,
+  estimateCalories,
+  metersToMiles,
+} from '../location';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { colors, radius, spacing, typography } from '../theme';
+import { WalkHistoryEntry } from '../types';
+import { useGpsLocation } from '../useGpsLocation';
 import {
   AppButton,
   AppModal,
@@ -63,25 +72,86 @@ export function EnhancedWalkingTracker({
   onBack: () => void;
   onShareToFeed?: (summary: string) => void;
 }) {
+  const {
+    permissionState,
+    currentLocation,
+    isLocating,
+    locationError,
+    requestCurrentLocation,
+    startWatching,
+    stopWatching,
+  } = useGpsLocation();
   const [isTracking, setIsTracking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
-  const [currentDistance, setCurrentDistance] = useState(0);
+  const [currentDistanceMeters, setCurrentDistanceMeters] = useState(0);
   const [currentDuration, setCurrentDuration] = useState(0);
-  const [currentCalories, setCurrentCalories] = useState(0);
+  const [currentRoute, setCurrentRoute] = useState<WalkHistoryEntry['route']>([]);
+  const [currentAccuracy, setCurrentAccuracy] = useState<number | null>(null);
+  const [walkStartedAt, setWalkStartedAt] = useState<string | null>(null);
+  const [walkHistory, setWalkHistory] = useState<WalkHistoryEntry[]>([]);
   const [activeTab, setActiveTab] = useState<'week' | 'month'>('week');
+
+  useEffect(() => {
+    let isActive = true;
+
+    void loadWalkHistory().then((entries) => {
+      if (isActive) {
+        setWalkHistory(entries);
+      }
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isTracking || isPaused) return;
 
     const interval = setInterval(() => {
-      setCurrentDistance((value) => +(value + 0.01).toFixed(2));
       setCurrentDuration((value) => value + 1);
-      setCurrentCalories((value) => value + 1);
     }, 1000);
 
     return () => clearInterval(interval);
   }, [isTracking, isPaused]);
+
+  useEffect(() => {
+    if (!isTracking || isPaused) {
+      stopWatching();
+      return;
+    }
+
+    void startWatching({
+      filterReliablePoints: true,
+      onLocation: (nextLocation) => {
+        setCurrentAccuracy(nextLocation.accuracy ?? null);
+        setCurrentRoute((current) => {
+          const previous = current[current.length - 1];
+          if (previous?.timestamp && previous.timestamp === nextLocation.timestamp) {
+            return current;
+          }
+
+          const nextRoute = current.length === 0 ? [nextLocation] : [...current, nextLocation];
+          setCurrentDistanceMeters(calculateRouteDistanceMeters(nextRoute));
+          return nextRoute;
+        });
+      },
+    });
+
+    return () => {
+      stopWatching();
+    };
+  }, [isPaused, isTracking, startWatching, stopWatching]);
+
+  const currentDistance = useMemo(
+    () => metersToMiles(currentDistanceMeters),
+    [currentDistanceMeters],
+  );
+  const currentCalories = useMemo(
+    () => estimateCalories(currentDistanceMeters),
+    [currentDistanceMeters],
+  );
 
   const currentPace = useMemo(() => {
     if (currentDistance <= 0) return '0:00';
@@ -91,17 +161,56 @@ export function EnhancedWalkingTracker({
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
   }, [currentDistance, currentDuration]);
 
-  const handleStartWalk = () => {
+  const latestWalkSummary = useMemo(() => {
+    const latestWalk = walkHistory[0];
+    if (!latestWalk) {
+      return null;
+    }
+
+    return `${metersToMiles(latestWalk.distanceMeters).toFixed(2)} mi in ${formatDuration(
+      latestWalk.durationSeconds,
+    )}`;
+  }, [walkHistory]);
+
+  const handleStartWalk = async () => {
+    const initialLocation = await requestCurrentLocation();
+    if (!initialLocation) {
+      showAppNotice(
+        'Location required',
+        'Allow location access and wait for a GPS fix before starting a tracked walk.',
+      );
+      return;
+    }
+
     setIsTracking(true);
     setIsPaused(false);
-    setCurrentDistance(0);
+    setShowShareDialog(false);
+    setCurrentDistanceMeters(0);
     setCurrentDuration(0);
-    setCurrentCalories(0);
+    setCurrentAccuracy(initialLocation.accuracy ?? null);
+    setCurrentRoute([initialLocation]);
+    setWalkStartedAt(new Date().toISOString());
   };
 
   const handleStopWalk = () => {
+    stopWatching();
     setIsTracking(false);
     setIsPaused(false);
+    if (walkStartedAt && (currentDistanceMeters > 0 || currentDuration > 0)) {
+      const nextHistoryEntry: WalkHistoryEntry = {
+        id: `walk-${Date.now()}`,
+        startedAt: walkStartedAt,
+        endedAt: new Date().toISOString(),
+        distanceMeters: currentDistanceMeters,
+        durationSeconds: currentDuration,
+        calories: currentCalories,
+        route: currentRoute,
+      };
+
+      setWalkHistory((current) => [nextHistoryEntry, ...current].slice(0, 24));
+      void appendWalkHistory(nextHistoryEntry);
+    }
+    setWalkStartedAt(null);
     setShowShareDialog(true);
   };
 
@@ -141,15 +250,30 @@ export function EnhancedWalkingTracker({
                     <MapPin size={40} color={colors.white} />
                   </View>
                   <Text style={styles.heroTitle}>Ready for a walk?</Text>
-                  <Text style={styles.heroSubtitle}>Start tracking your route and distance</Text>
+                  <Text style={styles.heroSubtitle}>
+                    Start tracking your real GPS route, distance, and live pace
+                  </Text>
                   <AppButton
-                    label="Start Walking"
+                    label={isLocating ? 'Finding GPS...' : 'Start Walking'}
                     icon={<Play size={18} color="#16A34A" />}
                     variant="secondary"
                     style={styles.heroButton}
                     textStyle={{ color: '#16A34A' }}
                     onPress={handleStartWalk}
                   />
+                  {latestWalkSummary ? (
+                    <Text style={styles.heroFootnote}>
+                      Last saved walk: {latestWalkSummary}
+                    </Text>
+                  ) : null}
+                  <Text style={styles.heroFootnote}>
+                    {permissionState === 'granted'
+                      ? 'Location access is ready for live tracking.'
+                      : 'Location access will be requested when you start your walk.'}
+                  </Text>
+                  {locationError ? (
+                    <Text style={styles.heroErrorText}>{locationError}</Text>
+                  ) : null}
                 </View>
               </LinearGradient>
             </Card>
@@ -191,11 +315,25 @@ export function EnhancedWalkingTracker({
                 />
               </View>
 
-              <View style={styles.trackingPreview}>
-                <View style={styles.trackingPreviewPin}>
-                  <MapPin size={30} color={colors.white} />
+              <View style={styles.liveRoutePanel}>
+                <AppMap
+                  style={styles.liveRouteMap}
+                  route={currentRoute}
+                  userLocation={currentLocation}
+                  showsUserLocation={Boolean(currentLocation)}
+                />
+                <View style={styles.liveRouteCopy}>
+                  <Text style={styles.liveRouteTitle}>Live GPS route</Text>
+                  <Text style={styles.liveRouteSubtitle}>
+                    {locationError
+                      ? locationError
+                      : isPaused
+                        ? 'Tracking is paused. Resume to continue recording your route.'
+                        : currentAccuracy
+                          ? `Accuracy about ${Math.round(currentAccuracy)} meters.`
+                          : 'Waiting for a stable GPS signal...'}
+                  </Text>
                 </View>
-                <Text style={styles.trackingPreviewTitle}>GPS Tracking Active</Text>
               </View>
 
               <View style={styles.controlRow}>
@@ -594,6 +732,16 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.92)',
     textAlign: 'center',
   },
+  heroFootnote: {
+    ...typography.caption,
+    color: 'rgba(255,255,255,0.82)',
+    textAlign: 'center',
+  },
+  heroErrorText: {
+    ...typography.caption,
+    color: '#FEE2E2',
+    textAlign: 'center',
+  },
   heroButton: {
     minWidth: 220,
     backgroundColor: colors.white,
@@ -655,25 +803,22 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textMuted,
   },
-  trackingPreview: {
-    height: 190,
-    borderRadius: radius.md,
-    backgroundColor: '#DBF4E5',
-    alignItems: 'center',
-    justifyContent: 'center',
+  liveRoutePanel: {
     gap: spacing.sm,
   },
-  trackingPreviewPin: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: '#22C55E',
-    alignItems: 'center',
-    justifyContent: 'center',
+  liveRouteMap: {
+    height: 190,
   },
-  trackingPreviewTitle: {
+  liveRouteCopy: {
+    gap: 4,
+  },
+  liveRouteTitle: {
     ...typography.bodyStrong,
-    color: colors.gray700,
+    color: colors.text,
+  },
+  liveRouteSubtitle: {
+    ...typography.caption,
+    color: colors.textMuted,
   },
   controlRow: {
     flexDirection: 'row',

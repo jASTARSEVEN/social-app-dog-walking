@@ -41,6 +41,15 @@ import {
   shareContent,
   showAppNotice,
 } from '../actions';
+import { AppMap, type AppMapMarker } from '../components/AppMap';
+import {
+  formatCoordinateLabel,
+  reverseGeocodeCoordinate,
+} from '../location';
+import {
+  appendCustomMapMarker,
+  loadCustomMapMarkers,
+} from '../localPersistence';
 import { colors, radius, spacing, typography } from '../theme';
 import {
   activityItemToBuddyPost,
@@ -51,6 +60,7 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import {
   ActivityItem,
   BuddyPost,
+  Coordinate,
   MapMarker,
   MapMarkerType,
   NotificationItem,
@@ -141,6 +151,12 @@ function getEventDateError(value: string) {
 
   return null;
 }
+
+type DraftMapLocation = {
+  lat: number;
+  lng: number;
+  label: string;
+};
 
 export function SearchTab({
   posts,
@@ -1097,9 +1113,83 @@ function PostActivityTab({
   const [selectedPhoto, setSelectedPhoto] = useState<string>();
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-  const [selectedPreset, setSelectedPreset] = useState<(typeof presetLocations)[number] | null>(null);
+  const [meetingPoint, setMeetingPoint] = useState<DraftMapLocation | null>(null);
+  const gpsLocation = useGpsLocation();
   const dateError =
     dateTouched || submitAttempted ? getEventDateError(date) : null;
+  const meetingDraftPin = meetingPoint
+    ? {
+        latitude: meetingPoint.lat,
+        longitude: meetingPoint.lng,
+      }
+    : null;
+
+  const syncMeetingPoint = (
+    coordinate: Coordinate,
+    options?: { nextLabel?: string; replaceLocationText?: boolean },
+  ) => {
+    const nextMeetingPoint = createDraftMapLocation(
+      coordinate,
+      options?.nextLabel,
+    );
+    setMeetingPoint(nextMeetingPoint);
+
+    if (options?.replaceLocationText || !location.trim()) {
+      setLocation(nextMeetingPoint.label);
+    }
+
+    return nextMeetingPoint;
+  };
+
+  const resolveMeetingPointLabel = async (
+    coordinate: Coordinate,
+    replaceLocationText = false,
+  ) => {
+    const nextMeetingPoint = syncMeetingPoint(coordinate, {
+      replaceLocationText,
+    });
+    const label = await reverseGeocodeCoordinate(coordinate);
+
+    setMeetingPoint((current) => {
+      if (
+        !current ||
+        current.lat !== nextMeetingPoint.lat ||
+        current.lng !== nextMeetingPoint.lng
+      ) {
+        return current;
+      }
+
+      return {
+        ...current,
+        label,
+      };
+    });
+
+    setLocation((current) =>
+      current.trim() && !replaceLocationText && current !== nextMeetingPoint.label
+        ? current
+        : label,
+    );
+  };
+
+  const handleEventMapPress = (coordinate: Coordinate) => {
+    void resolveMeetingPointLabel(coordinate);
+  };
+
+  const handleUseCurrentMeetingPoint = async () => {
+    const nextLocation =
+      gpsLocation.currentLocation ?? (await gpsLocation.requestCurrentLocation());
+
+    if (!nextLocation) {
+      showAppNotice(
+        'Location unavailable',
+        'Allow location access and make sure GPS is enabled to use your current position.',
+      );
+      return;
+    }
+
+    void resolveMeetingPointLabel(nextLocation, true);
+  };
 
   const resetForm = () => {
     setIsPublic(true);
@@ -1420,11 +1510,31 @@ export function PetFriendlyMap() {
   const [description, setDescription] = useState('');
   const [facilities, setFacilities] = useState('');
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-  const [draftCoordinates, setDraftCoordinates] = useState<{
-    lat: number;
-    lng: number;
-    label: string;
-  } | null>(null);
+  const [draftCoordinates, setDraftCoordinates] = useState<DraftMapLocation | null>(
+    null,
+  );
+
+  useEffect(() => {
+    let isActive = true;
+
+    void loadCustomMapMarkers().then((customMarkers) => {
+      if (!isActive || customMarkers.length === 0) {
+        return;
+      }
+
+      setMarkerItems((current) => {
+        const customIds = new Set(customMarkers.map((marker) => marker.id));
+        return [
+          ...customMarkers,
+          ...current.filter((marker) => !customIds.has(marker.id)),
+        ];
+      });
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const filteredMarkers = useMemo(() => {
     let results =
@@ -1442,6 +1552,33 @@ export function PetFriendlyMap() {
     return results;
   }, [filter, markerItems, searchTerm]);
 
+  const mapViewMarkers = useMemo<AppMapMarker[]>(
+    () =>
+      filteredMarkers.map((marker) => ({
+        id: marker.id,
+        title: marker.name,
+        description: marker.description,
+        coordinate: {
+          latitude: marker.lat,
+          longitude: marker.lng,
+        },
+        pinColor: getMarkerColor(marker.type),
+        kind: marker.type,
+      })),
+    [filteredMarkers],
+  );
+
+  const draftPin = useMemo<Coordinate | null>(
+    () =>
+      draftCoordinates
+        ? {
+            latitude: draftCoordinates.lat,
+            longitude: draftCoordinates.lng,
+          }
+        : null,
+    [draftCoordinates],
+  );
+
   const resetLocationDraft = () => {
     setPlaceType(undefined);
     setPlaceName('');
@@ -1451,7 +1588,46 @@ export function PetFriendlyMap() {
     setDraftCoordinates(null);
   };
 
-  const handleAddLocation = () => {
+  const handleMapMarkerPress = (markerId: string) => {
+    const marker = markerItems.find((item) => item.id === markerId);
+    if (marker) {
+      setSelectedMarker(marker);
+    }
+  };
+
+  const handleDraftMapPress = (coordinate: Coordinate) => {
+    const nextDraft = {
+      lat: coordinate.latitude,
+      lng: coordinate.longitude,
+      label: formatCoordinateLabel(coordinate),
+    };
+
+    setDraftCoordinates(nextDraft);
+    setAddress((current) => (current.trim() ? current : nextDraft.label));
+
+    void reverseGeocodeCoordinate(coordinate).then((label) => {
+      setDraftCoordinates((current) => {
+        if (
+          !current ||
+          current.lat !== nextDraft.lat ||
+          current.lng !== nextDraft.lng
+        ) {
+          return current;
+        }
+
+        return {
+          ...current,
+          label,
+        };
+      });
+
+      setAddress((current) =>
+        current.trim() && current !== nextDraft.label ? current : label,
+      );
+    });
+  };
+
+  const handleAddLocation = async () => {
     if (!placeType || !placeName.trim() || !address.trim() || !description.trim()) {
       showAppNotice(
         'Complete the location details',
@@ -1480,6 +1656,11 @@ export function PetFriendlyMap() {
     setSelectedMarker(nextMarker);
     setShowAddDialog(false);
     resetLocationDraft();
+    try {
+      await appendCustomMapMarker(nextMarker);
+    } catch {
+      // Keep the new place visible even if local persistence fails.
+    }
     showAppNotice(
       'Location added',
       `${nextMarker.name} is now pinned on your community map.`,
@@ -1519,30 +1700,13 @@ export function PetFriendlyMap() {
           </ScrollView>
         </View>
 
-        <View style={styles.mapCanvas}>
-          <View style={styles.mapBackdropCopy}>
-            <MapPin size={64} color={colors.gray400} />
-            <Text style={styles.mapCanvasTitle}>Interactive Map View</Text>
-            <Text style={styles.mapCanvasSubtitle}>Markers for pet-friendly locations</Text>
-          </View>
-
-          {filteredMarkers.slice(0, 4).map((marker, index) => (
-            <Pressable
-              key={marker.id}
-              onPress={() => setSelectedMarker(marker)}
-              style={[
-                styles.mapMarker,
-                {
-                  backgroundColor: getMarkerColor(marker.type),
-                  left: `${18 + index * 20}%`,
-                  top: `${24 + (index % 3) * 18}%`,
-                },
-              ]}
-            >
-              {renderMarkerIcon(marker.type, colors.white)}
-            </Pressable>
-          ))}
-        </View>
+        <AppMap
+          style={styles.mapCanvas}
+          markers={mapViewMarkers}
+          draftPin={draftPin}
+          onMarkerPress={handleMapMarkerPress}
+          showsUserLocation={false}
+        />
 
         <View style={styles.locationsSection}>
           <View style={styles.locationTitleRow}>
@@ -1740,7 +1904,19 @@ export function PetFriendlyMap() {
       >
         <Text style={styles.modalDialogTitle}>Set the map pin</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Choose a sample location for this community place marker.
+          Tap the Google Map to drop a pin, or choose one of the quick presets below.
+        </Text>
+        <AppMap
+          style={styles.mapPickerCanvas}
+          markers={mapViewMarkers}
+          draftPin={draftPin}
+          onMapPress={handleDraftMapPress}
+          showsUserLocation={false}
+        />
+        <Text style={styles.mapPickerHelperText}>
+          {draftCoordinates
+            ? `Selected: ${draftCoordinates.label}`
+            : 'Tap anywhere on the map to place your new location pin.'}
         </Text>
         <View style={styles.dialogStack}>
           {presetLocations.map((preset) => (
@@ -2326,31 +2502,7 @@ const styles = StyleSheet.create({
     height: 280,
     marginHorizontal: spacing.lg,
     marginTop: spacing.lg,
-    borderRadius: radius.xl,
-    backgroundColor: colors.gray100,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapBackdropCopy: {
-    alignItems: 'center',
-    gap: 6,
-  },
-  mapCanvasTitle: {
-    ...typography.bodyStrong,
-    color: colors.gray600,
-  },
-  mapCanvasSubtitle: {
-    ...typography.caption,
-    color: colors.textSoft,
-  },
-  mapMarker: {
-    position: 'absolute',
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 280,
   },
   locationsSection: {
     paddingHorizontal: spacing.lg,
@@ -2432,6 +2584,16 @@ const styles = StyleSheet.create({
   mapPreviewSubtext: {
     ...typography.caption,
     color: colors.textSoft,
+  },
+  mapPickerCanvas: {
+    height: 260,
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  mapPickerHelperText: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginBottom: spacing.md,
   },
   selectedMarkerHeader: {
     flexDirection: 'row',
