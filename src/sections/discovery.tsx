@@ -1172,7 +1172,7 @@ export function BuddyChatTab({
   const chatComposerBottom =
     layout.bottomNavHeight + Math.max(insets.bottom, 4) + spacing.xs;
   const chatScreenBottomPadding = selectedThread
-    ? chatComposerBottom + Math.max(composerHeight, 152) + spacing.md
+    ? chatComposerBottom + Math.max(composerHeight, 64) + spacing.xs
     : layout.contentBottomInset;
 
   useEffect(() => {

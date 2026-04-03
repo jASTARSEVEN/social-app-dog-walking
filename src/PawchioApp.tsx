@@ -216,8 +216,16 @@ export default function PawchioApp() {
       }
     })();
 
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (cancelled) return;
+      setSupabaseAuthUserId(session?.user?.id ?? null);
+    });
+
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
   }, [entryStage]);
 
@@ -228,7 +236,7 @@ export default function PawchioApp() {
 
     let cancelled = false;
 
-    void (async () => {
+    const loadFeedPosts = async () => {
       const result = await fetchPostsFromSupabase();
       if (cancelled) return;
 
@@ -237,12 +245,30 @@ export default function PawchioApp() {
       } else {
         showAppNotice('Could not load feed', result.message);
       }
-    })();
+    };
+
+    void loadFeedPosts();
+
+    const channel = supabase
+      .channel(`home-feed-posts-${supabaseAuthUserId ?? 'guest'}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'posts',
+        },
+        () => {
+          void loadFeedPosts();
+        },
+      )
+      .subscribe();
 
     return () => {
       cancelled = true;
+      void supabase.removeChannel(channel);
     };
-  }, [entryStage]);
+  }, [entryStage, supabaseAuthUserId]);
 
   useEffect(() => {
     if (!viewingProfile) {
