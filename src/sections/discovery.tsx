@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Image,
@@ -59,6 +65,7 @@ import {
   loadSwipeLikedPostIds,
   loadSwipeMatches,
   loadSwipePassedPostIds,
+  subscribeNotificationChanges,
   recordSwipeLikePost,
   recordSwipePassPost,
   setJoinedBuddyPostIds,
@@ -78,9 +85,11 @@ import {
   MapMarkerType,
   NotificationItem,
   Post,
+  AppTab,
   UserProfile,
 } from '../types';
 import { SwipeBuddyDeck } from '../components/SwipeBuddyDeck';
+import { emitAppNotice } from '../noticeBus';
 import {
   AppButton,
   AppModal,
@@ -89,6 +98,7 @@ import {
   Card,
   InfoBanner,
   InputField,
+  LoadingStateCard,
   ScreenScrollView,
   SelectField,
   SegmentedTabs,
@@ -334,9 +344,11 @@ async function pickImageFromDevice() {
 
 export function SearchTab({
   posts,
+  isLoadingPosts = false,
   onBack,
 }: {
   posts: Post[];
+  isLoadingPosts?: boolean;
   onBack: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -351,6 +363,7 @@ export function SearchTab({
       ),
     );
   }, [posts, query]);
+  const showLoadingState = isLoadingPosts && !posts.length;
 
   return (
     <ScreenScrollView backgroundColor={colors.surface}>
@@ -371,7 +384,13 @@ export function SearchTab({
         </View>
       </View>
 
-      {filteredPosts.length ? (
+      {showLoadingState ? (
+        <LoadingStateCard
+          title="Loading search results"
+          message="Fetching posts from Supabase."
+          style={styles.searchLoadingCard}
+        />
+      ) : filteredPosts.length ? (
         <View style={styles.imageGrid}>
           {filteredPosts.map((post) => (
             <Pressable
@@ -454,19 +473,28 @@ export function SearchTab({
 
 export function NotificationsTab({
   onBack,
+  onOpenChat,
 }: {
   onBack: () => void;
+  onOpenChat?: (peerUsername: string) => void;
 }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    void loadNotifications().then((local) => {
-      if (cancelled) return;
-      setItems(local.slice(0, 30));
-    });
+    const refreshNotifications = () => {
+      void loadNotifications().then((local) => {
+        if (cancelled) return;
+        setItems(local.slice(0, 30));
+      });
+    };
+
+    refreshNotifications();
+    const unsubscribe = subscribeNotificationChanges(refreshNotifications);
+
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
@@ -486,7 +514,11 @@ export function NotificationsTab({
       {items.length ? (
         <View style={styles.notificationsList}>
           {items.map((notification) => (
-            <NotificationRow key={notification.id} notification={notification} />
+            <NotificationRow
+              key={notification.id}
+              notification={notification}
+              onOpenChat={onOpenChat}
+            />
           ))}
         </View>
       ) : (
@@ -502,6 +534,102 @@ export function NotificationsTab({
   );
 }
 
+export function BuddyChatNotificationBridge({
+  viewerUsername,
+  activeTab,
+  activeChatPeerUsername,
+}: {
+  viewerUsername: string;
+  activeTab: AppTab;
+  activeChatPeerUsername: string | null;
+}) {
+  const activeTabRef = useRef(activeTab);
+  const activeChatPeerUsernameRef = useRef(
+    activeChatPeerUsername?.trim().toLowerCase() || '',
+  );
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    activeChatPeerUsernameRef.current =
+      activeChatPeerUsername?.trim().toLowerCase() || '';
+  }, [activeChatPeerUsername]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return;
+    }
+
+    const viewerKey = viewerUsername.trim().toLowerCase();
+    if (!viewerKey) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const channel = supabase
+      .channel(`buddy-chat-notifications-${viewerKey}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'buddy_chat_messages',
+        },
+        (payload) => {
+          if (cancelled) return;
+
+          const nextMessage = mapRealtimeBuddyChatMessage(
+            payload.new as Record<string, unknown>,
+          );
+          if (!nextMessage) return;
+
+          const senderKey = nextMessage.fromUsername.trim().toLowerCase();
+          const recipientKey = nextMessage.toUsername.trim().toLowerCase();
+          if (senderKey === viewerKey || recipientKey !== viewerKey) {
+            return;
+          }
+
+          const preview = nextMessage.body.trim();
+          const shortPreview =
+            preview.length > 72 ? `${preview.slice(0, 69)}...` : preview;
+
+          void appendNotification({
+            id: `notif-chat-${nextMessage.id}`,
+            type: 'message',
+            username: nextMessage.fromUsername,
+            userAvatar: '',
+            message: shortPreview
+              ? `sent you a message: ${shortPreview}`
+              : 'sent you a message',
+            timestamp: 'Just now',
+          });
+
+          const activeChatPeerKey = activeChatPeerUsernameRef.current;
+          if (
+            activeTabRef.current !== 'chat' ||
+            activeChatPeerKey !== senderKey
+          ) {
+            emitAppNotice(
+              `New message from ${nextMessage.fromUsername}`,
+              shortPreview || 'Open chat to reply.',
+            );
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [viewerUsername]);
+
+  return null;
+}
+
 export function FindPage({
   viewerProfile,
   onOpenChat,
@@ -515,12 +643,22 @@ export function FindPage({
   const [showPostOptions, setShowPostOptions] = useState(false);
   const [buddyPosts, setBuddyPosts] = useState<BuddyPost[]>([]);
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
+  const [isLoadingDiscovery, setIsLoadingDiscovery] = useState(isSupabaseConfigured);
 
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
-      if (isSupabaseConfigured) {
+      if (!isSupabaseConfigured) {
+        if (cancelled) return;
+        setBuddyPosts([]);
+        setActivityItems([]);
+        setIsLoadingDiscovery(false);
+        return;
+      }
+
+      setIsLoadingDiscovery(true);
+      try {
         const result = await fetchPublishedCommunityDiscoveryFromSupabase();
         if (cancelled) return;
 
@@ -532,10 +670,10 @@ export function FindPage({
           setBuddyPosts([]);
           setActivityItems([]);
         }
-      } else {
-        if (cancelled) return;
-        setBuddyPosts([]);
-        setActivityItems([]);
+      } finally {
+        if (!cancelled) {
+          setIsLoadingDiscovery(false);
+        }
       }
     })();
 
@@ -594,10 +732,15 @@ export function FindPage({
             posts={buddyPosts}
             viewerProfile={viewerProfile}
             onOpenChat={onOpenChat}
+            isLoading={isLoadingDiscovery}
           />
         ) : null}
         {activeTab === 'activities' ? (
-          <FindActivitiesTab items={activityItems} viewerProfile={viewerProfile} />
+          <FindActivitiesTab
+            items={activityItems}
+            viewerProfile={viewerProfile}
+            isLoading={isLoadingDiscovery}
+          />
         ) : null}
         {activeTab === 'post-buddy' ? (
           <PostBuddySearchTab
@@ -678,10 +821,12 @@ function FindBuddiesTab({
   posts,
   viewerProfile,
   onOpenChat,
+  isLoading = false,
 }: {
   posts: BuddyPost[];
   viewerProfile: UserProfile;
   onOpenChat: (peerUsername: string) => void;
+  isLoading?: boolean;
 }) {
   const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
   const [showFilterDialog, setShowFilterDialog] = useState(false);
@@ -802,115 +947,125 @@ function FindBuddiesTab({
           description="Connect with nearby pet owners for private walks, playtime, and adventures!"
         />
 
-        <SwipeBuddyDeck
-          posts={swipeDeckPosts}
-          incomingUsernames={incomingSwipeUsernames}
-          onSwipeComplete={handleSwipeComplete}
-        />
+        {isLoading ? (
+          <LoadingStateCard
+            title="Loading buddies"
+            message="Fetching the latest buddy posts from Supabase."
+            style={styles.findLoadingCard}
+          />
+        ) : (
+          <>
+            <SwipeBuddyDeck
+              posts={swipeDeckPosts}
+              incomingUsernames={incomingSwipeUsernames}
+              onSwipeComplete={handleSwipeComplete}
+            />
 
-        {filtered.length ? (
-          <View style={styles.cardStack}>
-            {filtered.map((post) => {
-              const joined = joinedIds.includes(post.id);
-              const isOwnPost = post.username === viewerProfile.username;
-              return (
-                <Card key={post.id} style={styles.findCard}>
-                  <View style={styles.findUserRow}>
-                    <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.findUserMeta}>
-                        <View>
-                          <Text style={styles.findUserName}>{post.username}</Text>
-                          <Text style={styles.findUserTime}>{post.posted}</Text>
-                          {isOwnPost ? (
-                            <Badge
-                              label="Posted by you"
-                              variant="secondary"
-                              style={styles.ownItemBadge}
-                            />
-                          ) : null}
-                        </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          {incomingSwipeUsernames.has(post.username) ? (
-                            <Badge label="Liked you" variant="outline" />
-                          ) : null}
-                          {matchUsernames.has(post.username) ? (
-                            <Badge label="Matched" variant="primary" />
-                          ) : null}
-                          <Badge label={post.distance} variant="primary" />
+            {filtered.length ? (
+              <View style={styles.cardStack}>
+                {filtered.map((post) => {
+                  const joined = joinedIds.includes(post.id);
+                  const isOwnPost = post.username === viewerProfile.username;
+                  return (
+                    <Card key={post.id} style={styles.findCard}>
+                      <View style={styles.findUserRow}>
+                        <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.findUserMeta}>
+                            <View>
+                              <Text style={styles.findUserName}>{post.username}</Text>
+                              <Text style={styles.findUserTime}>{post.posted}</Text>
+                              {isOwnPost ? (
+                                <Badge
+                                  label="Posted by you"
+                                  variant="secondary"
+                                  style={styles.ownItemBadge}
+                                />
+                              ) : null}
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              {incomingSwipeUsernames.has(post.username) ? (
+                                <Badge label="Liked you" variant="outline" />
+                              ) : null}
+                              {matchUsernames.has(post.username) ? (
+                                <Badge label="Matched" variant="primary" />
+                              ) : null}
+                              <Badge label={post.distance} variant="primary" />
+                            </View>
+                          </View>
                         </View>
                       </View>
-                    </View>
-                  </View>
 
-                  <View style={styles.petMetaCard}>
-                    {post.petImage ? (
-                      <Image
-                        source={{ uri: post.petImage }}
-                        style={styles.buddyPetThumb}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <Dog size={16} color={colors.primary} />
-                    )}
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.petMetaTitle}>
-                        {post.petName}
-                        <Text style={styles.petMetaDivider}> • </Text>
-                        <Text style={styles.petMetaSub}>{post.petBreed}</Text>
-                      </Text>
-                    </View>
-                    <Badge label={post.petSize} variant="outline" />
-                  </View>
+                      <View style={styles.petMetaCard}>
+                        {post.petImage ? (
+                          <Image
+                            source={{ uri: post.petImage }}
+                            style={styles.buddyPetThumb}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <Dog size={16} color={colors.primary} />
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.petMetaTitle}>
+                            {post.petName}
+                            <Text style={styles.petMetaDivider}> • </Text>
+                            <Text style={styles.petMetaSub}>{post.petBreed}</Text>
+                          </Text>
+                        </View>
+                        <Badge label={post.petSize} variant="outline" />
+                      </View>
 
-                  <View style={styles.findDetailList}>
-                    <View style={styles.findDetailRow}>
-                      <MapPin size={16} color={colors.textSoft} />
-                      <Text style={styles.findDetailText}>{post.location}</Text>
-                    </View>
-                    <View style={styles.findDetailRow}>
-                      <Calendar size={16} color={colors.textSoft} />
-                      <Text style={styles.findDetailText}>
-                        {post.date} at {post.time}
-                      </Text>
-                      <Badge label={`${post.pace} pace`} variant="secondary" />
-                    </View>
-                  </View>
+                      <View style={styles.findDetailList}>
+                        <View style={styles.findDetailRow}>
+                          <MapPin size={16} color={colors.textSoft} />
+                          <Text style={styles.findDetailText}>{post.location}</Text>
+                        </View>
+                        <View style={styles.findDetailRow}>
+                          <Calendar size={16} color={colors.textSoft} />
+                          <Text style={styles.findDetailText}>
+                            {post.date} at {post.time}
+                          </Text>
+                          <Badge label={`${post.pace} pace`} variant="secondary" />
+                        </View>
+                      </View>
 
-                  <Text style={styles.findMessage}>{post.message}</Text>
+                      <Text style={styles.findMessage}>{post.message}</Text>
 
-                  <View style={styles.findActionRow}>
-                    <AppButton
-                      label="Chat"
-                      variant="primary"
-                      icon={<MessageCircle size={16} color={colors.white} />}
-                      fullWidth
-                      style={{ flex: 1 }}
-                      disabled={isOwnPost}
-                      onPress={() => onOpenChat(post.username)}
-                    />
-                    <AppButton
-                      label={isOwnPost ? 'Your Post' : joined ? 'Joined' : 'Join Walk'}
-                      icon={<CheckCircle size={16} color={colors.white} />}
-                      variant={joined ? 'secondary' : 'primary'}
-                      fullWidth
-                      style={{ flex: 1 }}
-                      disabled={isOwnPost}
-                      onPress={() => toggleJoin(post)}
-                    />
-                  </View>
-                </Card>
-              );
-            })}
-          </View>
-        ) : (
-          <Card style={styles.emptyStateCard}>
-            <Users size={24} color={colors.primary} />
-            <Text style={styles.emptyStateTitle}>No buddy posts yet</Text>
-            <Text style={styles.emptyStateBody}>
-              Post your own one-on-one walking buddy request to start the community board.
-            </Text>
-          </Card>
+                      <View style={styles.findActionRow}>
+                        <AppButton
+                          label="Chat"
+                          variant="primary"
+                          icon={<MessageCircle size={16} color={colors.white} />}
+                          fullWidth
+                          style={{ flex: 1 }}
+                          disabled={isOwnPost}
+                          onPress={() => onOpenChat(post.username)}
+                        />
+                        <AppButton
+                          label={isOwnPost ? 'Your Post' : joined ? 'Joined' : 'Join Walk'}
+                          icon={<CheckCircle size={16} color={colors.white} />}
+                          variant={joined ? 'secondary' : 'primary'}
+                          fullWidth
+                          style={{ flex: 1 }}
+                          disabled={isOwnPost}
+                          onPress={() => toggleJoin(post)}
+                        />
+                      </View>
+                    </Card>
+                  );
+                })}
+              </View>
+            ) : (
+              <Card style={styles.emptyStateCard}>
+                <Users size={24} color={colors.primary} />
+                <Text style={styles.emptyStateTitle}>No buddy posts yet</Text>
+                <Text style={styles.emptyStateBody}>
+                  Post your own one-on-one walking buddy request to start the community board.
+                </Text>
+              </Card>
+            )}
+          </>
         )}
       </View>
 
@@ -1175,16 +1330,18 @@ export function BuddyChatTab({
     ? chatComposerBottom + Math.max(composerHeight, 64) + spacing.xs
     : layout.contentBottomInset;
 
-  useEffect(() => {
+  const scrollChatToBottom = (animated = true) => {
+    requestAnimationFrame(() => {
+      messagesScrollRef.current?.scrollToEnd({ animated });
+    });
+  };
+
+  useLayoutEffect(() => {
     if (!selectedThread) {
       return;
     }
 
-    const animationFrame = requestAnimationFrame(() => {
-      messagesScrollRef.current?.scrollToEnd({ animated: false });
-    });
-
-    return () => cancelAnimationFrame(animationFrame);
+    scrollChatToBottom();
   }, [selectedThread?.peerUsername, selectedThreadMessages.length]);
 
   const handleSendMessage = async () => {
@@ -1335,6 +1492,7 @@ export function BuddyChatTab({
                   ref={messagesScrollRef}
                   style={styles.chatMessagesScroll}
                   contentContainerStyle={styles.chatMessagesList}
+                  onContentSizeChange={() => scrollChatToBottom(true)}
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
@@ -1460,9 +1618,11 @@ export function BuddyChatTab({
 function FindActivitiesTab({
   items,
   viewerProfile,
+  isLoading = false,
 }: {
   items: ActivityItem[];
   viewerProfile: UserProfile;
+  isLoading?: boolean;
 }) {
   const [filter, setFilter] = useState<'all' | 'weekend' | 'nearby' | 'playdate'>('all');
   const [showFilterDialog, setShowFilterDialog] = useState(false);
@@ -1519,7 +1679,13 @@ function FindActivitiesTab({
           />
         </ScrollView>
 
-        {visibleItems.length ? (
+        {isLoading ? (
+          <LoadingStateCard
+            title="Loading activities"
+            message="Fetching the latest group posts from Supabase."
+            style={styles.findLoadingCard}
+          />
+        ) : visibleItems.length ? (
           <View style={styles.cardStack}>
             {visibleItems.map((activity) => (
               <ActivityCard
@@ -3126,10 +3292,13 @@ export function PetFriendlyMap({
 
 function NotificationRow({
   notification,
+  onOpenChat,
 }: {
   notification: NotificationItem;
+  onOpenChat?: (peerUsername: string) => void;
 }) {
   const [following, setFollowing] = useState(false);
+  const isMessageNotification = notification.type === 'message';
 
   return (
     <View style={styles.notificationRow}>
@@ -3141,7 +3310,17 @@ function NotificationRow({
         </Text>
         <Text style={styles.notificationTime}>{notification.timestamp}</Text>
       </View>
-      {notification.postImage ? (
+      {isMessageNotification ? (
+        <AppButton
+          label="Chat"
+          icon={<MessageCircle size={14} color={colors.white} />}
+          size="sm"
+          onPress={
+            onOpenChat ? () => onOpenChat(notification.username) : undefined
+          }
+          disabled={!onOpenChat}
+        />
+      ) : notification.postImage ? (
         <Image source={{ uri: notification.postImage }} style={styles.notificationThumb} resizeMode="cover" />
       ) : (
         <AppButton
@@ -3383,6 +3562,13 @@ const styles = StyleSheet.create({
   emptyStateBody: {
     ...typography.body,
     color: colors.textMuted,
+  },
+  searchLoadingCard: {
+    margin: spacing.lg,
+  },
+  findLoadingCard: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
   },
   imageGrid: {
     flexDirection: 'row',

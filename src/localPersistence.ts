@@ -29,6 +29,24 @@ const REMOVED_DEMO_INCOMING_USERNAMES = new Set([
 ]);
 
 type DirectedLike = { from: string; to: string };
+type NotificationChangeListener = () => void;
+
+const notificationChangeListeners = new Set<NotificationChangeListener>();
+
+export function subscribeNotificationChanges(
+  listener: NotificationChangeListener,
+): () => void {
+  notificationChangeListeners.add(listener);
+  return () => {
+    notificationChangeListeners.delete(listener);
+  };
+}
+
+function emitNotificationChanges() {
+  for (const listener of notificationChangeListeners) {
+    listener();
+  }
+}
 
 async function ensureSupabaseMapMarkerStorageMode(): Promise<void> {
   if (!isSupabaseConfigured) {
@@ -361,8 +379,12 @@ export async function appendNotification(
   maxItems = 40,
 ): Promise<NotificationItem[]> {
   const current = await loadNotifications();
-  const next = [notification, ...current].slice(0, maxItems);
+  const next = [notification, ...current.filter((item) => item.id !== notification.id)].slice(
+    0,
+    maxItems,
+  );
   await AsyncStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(next));
+  emitNotificationChanges();
   return next;
 }
 

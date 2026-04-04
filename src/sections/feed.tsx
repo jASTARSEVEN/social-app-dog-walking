@@ -54,6 +54,7 @@ import {
   Card,
   InfoBanner,
   InputField,
+  LoadingStateCard,
   ScreenScrollView,
 } from '../ui';
 
@@ -107,6 +108,7 @@ async function pickImageFromDevice() {
 
 export function HomeFeed({
   posts,
+  isLoading = false,
   viewerAuthUserId,
   viewerUsername,
   onAvatarPress,
@@ -115,6 +117,7 @@ export function HomeFeed({
   onOpenNotifications,
 }: {
   posts: Post[];
+  isLoading?: boolean;
   /** Supabase auth user id when signed in; used to block liking your own posts. */
   viewerAuthUserId?: string | null;
   viewerUsername: string;
@@ -257,7 +260,13 @@ export function HomeFeed({
         </Animated.View>
 
         <View style={styles.feedList}>
-          {visiblePosts.length ? (
+          {isLoading ? (
+            <LoadingStateCard
+              title="Loading feed"
+              message="Fetching the latest posts from Supabase."
+              style={styles.loadingFeedCard}
+            />
+          ) : visiblePosts.length ? (
             visiblePosts.map((post) => (
               <PostCard
                 key={post.id}
@@ -1359,6 +1368,10 @@ const styles = StyleSheet.create({
   feedList: {
     gap: spacing.md,
     paddingBottom: spacing.lg,
+  },
+  loadingFeedCard: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
   },
   emptyFeedCard: {
     marginHorizontal: spacing.lg,

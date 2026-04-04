@@ -71,7 +71,7 @@ export interface UserProfile {
 
 export interface NotificationItem {
   id: string;
-  type: 'like' | 'comment' | 'follow';
+  type: 'like' | 'comment' | 'follow' | 'message';
   username: string;
   userAvatar: string;
   message: string;

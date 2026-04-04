@@ -38,6 +38,7 @@ import {
   Avatar,
   Badge,
   Card,
+  LoadingStateCard,
   ProgressBar,
   ScreenScrollView,
   SegmentedTabs,
@@ -47,12 +48,14 @@ import {
 export function EnhancedProfile({
   profile,
   posts,
+  isLoadingPosts = false,
   isOwnProfile = true,
   onEditProfile,
   onLogout,
 }: {
   profile: UserProfile;
   posts: Post[];
+  isLoadingPosts?: boolean;
   isOwnProfile?: boolean;
   onEditProfile?: () => void;
   onLogout?: () => void;
@@ -259,6 +262,7 @@ export function EnhancedProfile({
           {activeTab === 'posts' ? (
             <ProfileGrid
               posts={posts}
+              isLoading={isLoadingPosts}
               emptyMessage="Share your first Pawchio post to fill this grid."
             />
           ) : (
@@ -353,11 +357,13 @@ export function EnhancedProfile({
 export function ViewOtherProfile({
   profile,
   userPosts,
+  isLoadingPosts = false,
   onBack,
   isFollowing = false,
 }: {
   profile: UserProfile;
   userPosts: Post[];
+  isLoadingPosts?: boolean;
   onBack?: () => void;
   isFollowing?: boolean;
 }) {
@@ -368,6 +374,7 @@ export function ViewOtherProfile({
     followers: profile.followers,
     following: profile.following,
   });
+  const [isStatsLoading, setIsStatsLoading] = useState(isSupabaseConfigured);
   const [viewerLifetimeDistanceKm, setViewerLifetimeDistanceKm] = useState(0);
   const [message, setMessage] = useState('');
   const [showMessageComposer, setShowMessageComposer] = useState(false);
@@ -382,15 +389,23 @@ export function ViewOtherProfile({
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
+      setIsStatsLoading(false);
       return;
     }
     let cancelled = false;
+    setIsStatsLoading(true);
     void (async () => {
-      const result = await fetchUserStatsByUsername(profile.username);
-      if (cancelled || !result.ok) {
-        return;
+      try {
+        const result = await fetchUserStatsByUsername(profile.username);
+        if (cancelled || !result.ok) {
+          return;
+        }
+        setTableStats(result.stats);
+      } finally {
+        if (!cancelled) {
+          setIsStatsLoading(false);
+        }
       }
-      setTableStats(result.stats);
     })();
     return () => {
       cancelled = true;
@@ -480,9 +495,9 @@ export function ViewOtherProfile({
           <View style={styles.profileHero}>
             <Avatar uri={profile.avatar} label={profile.username} size={86} borderColor={colors.primary} />
             <View style={styles.profileStats}>
-              <Counter value={tableStats.posts} label="posts" />
-              <Counter value={tableStats.followers} label="followers" />
-              <Counter value={tableStats.following} label="following" />
+              <Counter value={isStatsLoading ? '...' : tableStats.posts} label="posts" />
+              <Counter value={isStatsLoading ? '...' : tableStats.followers} label="followers" />
+              <Counter value={isStatsLoading ? '...' : tableStats.following} label="following" />
             </View>
           </View>
 
@@ -538,7 +553,11 @@ export function ViewOtherProfile({
             ]}
           />
           {activeTab === 'posts' ? (
-            <ProfileGrid posts={userPosts} emptyMessage="No public posts yet." />
+            <ProfileGrid
+              posts={userPosts}
+              isLoading={isLoadingPosts}
+              emptyMessage="No public posts yet."
+            />
           ) : (
             <View style={styles.emptyState}>
               <Text style={styles.emptyStateText}>No tagged posts yet</Text>
@@ -1159,12 +1178,24 @@ export function WalkingStatsProfile({
 
 export function ProfileGrid({
   posts,
+  isLoading = false,
   emptyMessage = 'No posts yet',
 }: {
   posts: Post[];
+  isLoading?: boolean;
   emptyMessage?: string;
 }) {
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+
+  if (isLoading) {
+    return (
+      <LoadingStateCard
+        title="Loading posts"
+        message="Fetching posts from Supabase."
+        style={styles.profileGridLoadingCard}
+      />
+    );
+  }
 
   if (!posts.length) {
     return (
@@ -1833,6 +1864,10 @@ const styles = StyleSheet.create({
   profileGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    marginBottom: spacing.lg,
+  },
+  profileGridLoadingCard: {
+    marginHorizontal: spacing.lg,
     marginBottom: spacing.lg,
   },
   profileGridItem: {

@@ -1,5 +1,6 @@
 import React, { ReactNode, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardTypeOptions,
   Modal,
   Pressable,
@@ -93,6 +94,24 @@ export function Card({
   style?: StyleProp<ViewStyle>;
 }) {
   return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function LoadingStateCard({
+  title = 'Loading',
+  message = 'We are fetching your latest data.',
+  style,
+}: {
+  title?: string;
+  message?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <Card style={[styles.loadingCard, style]}>
+      <ActivityIndicator size="small" color={colors.primary} />
+      <Text style={styles.loadingTitle}>{title}</Text>
+      <Text style={styles.loadingMessage}>{message}</Text>
+    </Card>
+  );
 }
 
 export function ScreenScrollView({
@@ -1052,6 +1071,25 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.lg,
     ...shadows.card,
+  },
+  loadingCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
+    minHeight: 160,
+  },
+  loadingTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  loadingMessage: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: 'center',
+    maxWidth: 260,
   },
   buttonBase: {
     borderWidth: 1,

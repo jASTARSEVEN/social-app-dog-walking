@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -32,6 +32,7 @@ import {
 } from './sections/profile';
 import {
   BuddyChatTab,
+  BuddyChatNotificationBridge,
   FindPage,
   NotificationsTab,
   PetFriendlyMap,
@@ -70,6 +71,9 @@ export default function PawchioApp() {
     null,
   );
   const [supabaseAuthUserId, setSupabaseAuthUserId] = useState<string | null>(null);
+  const [feedPostsLoading, setFeedPostsLoading] = useState(isSupabaseConfigured);
+  const feedPostsLoadedRef = useRef(false);
+  const feedPostsLoadingCountRef = useRef(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -237,13 +241,33 @@ export default function PawchioApp() {
     let cancelled = false;
 
     const loadFeedPosts = async () => {
-      const result = await fetchPostsFromSupabase();
-      if (cancelled) return;
+      const shouldShowLoading = !feedPostsLoadedRef.current;
+      if (shouldShowLoading) {
+        feedPostsLoadingCountRef.current += 1;
+        setFeedPostsLoading(true);
+      }
 
-      if (result.ok) {
-        setFeedPosts(result.posts);
-      } else {
-        showAppNotice('Could not load feed', result.message);
+      try {
+        const result = await fetchPostsFromSupabase();
+        if (cancelled) return;
+
+        if (result.ok) {
+          setFeedPosts(result.posts);
+        } else {
+          showAppNotice('Could not load feed', result.message);
+        }
+
+        feedPostsLoadedRef.current = true;
+      } finally {
+        if (shouldShowLoading) {
+          feedPostsLoadingCountRef.current = Math.max(
+            0,
+            feedPostsLoadingCountRef.current - 1,
+          );
+          if (!cancelled) {
+            setFeedPostsLoading(feedPostsLoadingCountRef.current > 0);
+          }
+        }
       }
     };
 
@@ -410,6 +434,9 @@ export default function PawchioApp() {
     setPersistAuthSession(false);
     setEntryStage('login');
     setFeedPosts([]);
+    setFeedPostsLoading(isSupabaseConfigured);
+    feedPostsLoadedRef.current = false;
+    feedPostsLoadingCountRef.current = 0;
     setActiveTab('home');
     setShowCreateModal(false);
     setShowWalkingTracker(false);
@@ -469,6 +496,7 @@ export default function PawchioApp() {
         <ViewOtherProfile
           profile={viewedUserProfile}
           userPosts={feedPosts.filter((post) => post.username === viewingProfile.username)}
+          isLoadingPosts={feedPostsLoading}
           onBack={() => setViewingProfile(null)}
           isFollowing={false}
         />
@@ -480,6 +508,7 @@ export default function PawchioApp() {
         return (
           <HomeFeed
             posts={feedPosts}
+            isLoading={feedPostsLoading}
             viewerAuthUserId={supabaseAuthUserId}
             viewerUsername={userProfile.username}
             onAvatarPress={handleAvatarPress}
@@ -509,14 +538,29 @@ export default function PawchioApp() {
       case 'map':
         return <PetFriendlyMap viewerProfile={userProfile} />;
       case 'search':
-        return <SearchTab posts={feedPosts} onBack={() => setActiveTab('home')} />;
+        return (
+          <SearchTab
+            posts={feedPosts}
+            isLoadingPosts={feedPostsLoading}
+            onBack={() => setActiveTab('home')}
+          />
+        );
       case 'notifications':
-        return <NotificationsTab onBack={() => setActiveTab('home')} />;
+        return (
+          <NotificationsTab
+            onBack={() => setActiveTab('home')}
+            onOpenChat={(peerUsername) => {
+              setChatPeerUsername(peerUsername);
+              setActiveTab('chat');
+            }}
+          />
+        );
       case 'profile':
         return (
           <EnhancedProfile
             profile={userProfile}
             posts={feedPosts.filter((post) => post.username === userProfile.username)}
+            isLoadingPosts={feedPostsLoading}
             isOwnProfile
             onEditProfile={() => setShowEditProfile(true)}
             onLogout={handleLogout}
@@ -576,6 +620,13 @@ export default function PawchioApp() {
     <AppRoot>
       <StatusBar style="dark" />
       <View style={styles.app}>
+        {entryStage === 'app' ? (
+          <BuddyChatNotificationBridge
+            viewerUsername={userProfile.username}
+            activeTab={activeTab}
+            activeChatPeerUsername={chatPeerUsername}
+          />
+        ) : null}
         {isPreparingEntry || showLaunchSplash ? (
           <LaunchSplashScreen />
         ) : (
