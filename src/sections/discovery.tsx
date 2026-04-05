@@ -96,6 +96,7 @@ import {
   Avatar,
   Badge,
   Card,
+  AppHeader,
   InfoBanner,
   InputField,
   LoadingStateCard,
@@ -367,22 +368,26 @@ export function SearchTab({
 
   return (
     <ScreenScrollView backgroundColor={colors.surface}>
-      <View style={styles.topBar}>
-        <AppButton
-          variant="ghost"
-          size="icon"
-          icon={<ArrowLeft size={20} color={colors.text} />}
-          onPress={onBack}
-        />
-        <View style={{ flex: 1 }}>
+      <AppHeader
+        left={
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<ArrowLeft size={20} color={colors.text} />}
+            onPress={onBack}
+          />
+        }
+        title="Search"
+        subtitle="Find pets, owners, breeds"
+        body={
           <InputField
             value={query}
             onChangeText={setQuery}
             placeholder="Search pets, owners, breeds..."
             icon={<Search size={18} color={colors.textSoft} />}
           />
-        </View>
-      </View>
+        }
+      />
 
       {showLoadingState ? (
         <LoadingStateCard
@@ -500,16 +505,18 @@ export function NotificationsTab({
 
   return (
     <ScreenScrollView backgroundColor={colors.surface}>
-      <View style={styles.titleBar}>
-        <AppButton
-          variant="ghost"
-          size="icon"
-          icon={<ArrowLeft size={20} color={colors.text} />}
-          onPress={onBack}
-        />
-        <Text style={styles.titleBarText}>Notifications</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <AppHeader
+        left={
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<ArrowLeft size={20} color={colors.text} />}
+            onPress={onBack}
+          />
+        }
+        title="Notifications"
+        subtitle="Recent updates"
+      />
 
       {items.length ? (
         <View style={styles.notificationsList}>
@@ -592,6 +599,14 @@ export function BuddyChatNotificationBridge({
             return;
           }
 
+          const activeChatPeerKey = activeChatPeerUsernameRef.current;
+          const isViewingThisChat =
+            activeTabRef.current === 'chat' && activeChatPeerKey === senderKey;
+
+          if (isViewingThisChat) {
+            return;
+          }
+
           const preview = nextMessage.body.trim();
           const shortPreview =
             preview.length > 72 ? `${preview.slice(0, 69)}...` : preview;
@@ -606,17 +621,10 @@ export function BuddyChatNotificationBridge({
               : 'sent you a message',
             timestamp: 'Just now',
           });
-
-          const activeChatPeerKey = activeChatPeerUsernameRef.current;
-          if (
-            activeTabRef.current !== 'chat' ||
-            activeChatPeerKey !== senderKey
-          ) {
-            emitAppNotice(
-              `New message from ${nextMessage.fromUsername}`,
-              shortPreview || 'Open chat to reply.',
-            );
-          }
+          emitAppNotice(
+            `New message from ${nextMessage.fromUsername}`,
+            shortPreview || 'Open chat to reply.',
+          );
         },
       )
       .subscribe();
@@ -685,47 +693,48 @@ export function FindPage({
   return (
     <>
       <ScreenScrollView backgroundColor={colors.background}>
-        <View style={styles.findHeader}>
-          <Text style={styles.findTitle}>Find</Text>
-          <Text style={styles.findSubtitle}>Connect with pet lovers nearby</Text>
-        </View>
-
-        <View style={styles.findButtonRowWrap}>
-          <View style={styles.findButtonRow}>
-            <AppButton
-              label="Buddies"
-              variant={activeTab === 'buddies' ? 'outline' : 'ghost'}
-              size="sm"
-              fullWidth
-              style={[
-                styles.findTabButton,
-                activeTab === 'buddies' && styles.findTabButtonActive,
-              ]}
-              icon={<Users size={20} color={activeTab === 'buddies' ? colors.primary : colors.text} />}
-              onPress={() => setActiveTab('buddies')}
-            />
-            <AppButton
-              label="Groups"
-              variant={activeTab === 'activities' ? 'outline' : 'ghost'}
-              size="sm"
-              fullWidth
-              style={[
-                styles.findTabButton,
-                activeTab === 'activities' && styles.findTabButtonActive,
-              ]}
-              icon={<Compass size={20} color={activeTab === 'activities' ? colors.primary : colors.text} />}
-              onPress={() => setActiveTab('activities')}
-            />
-            <AppButton
-              label="Post"
-              size="sm"
-              fullWidth
-              style={styles.findPostButton}
-              icon={<Plus size={20} color={colors.white} />}
-              onPress={() => setShowPostOptions(true)}
-            />
-          </View>
-        </View>
+        <AppHeader
+          title="Find"
+          subtitle="Connect with pet lovers nearby"
+          body={
+            <View style={styles.findButtonRowWrap}>
+              <View style={styles.findButtonRow}>
+                <AppButton
+                  label="Buddies"
+                  variant={activeTab === 'buddies' ? 'outline' : 'ghost'}
+                  size="sm"
+                  fullWidth
+                  style={[
+                    styles.findTabButton,
+                    activeTab === 'buddies' && styles.findTabButtonActive,
+                  ]}
+                  icon={<Users size={20} color={activeTab === 'buddies' ? colors.primary : colors.text} />}
+                  onPress={() => setActiveTab('buddies')}
+                />
+                <AppButton
+                  label="Groups"
+                  variant={activeTab === 'activities' ? 'outline' : 'ghost'}
+                  size="sm"
+                  fullWidth
+                  style={[
+                    styles.findTabButton,
+                    activeTab === 'activities' && styles.findTabButtonActive,
+                  ]}
+                  icon={<Compass size={20} color={activeTab === 'activities' ? colors.primary : colors.text} />}
+                  onPress={() => setActiveTab('activities')}
+                />
+                <AppButton
+                  label="Post"
+                  size="sm"
+                  fullWidth
+                  style={styles.findPostButton}
+                  icon={<Plus size={20} color={colors.white} />}
+                  onPress={() => setShowPostOptions(true)}
+                />
+              </View>
+            </View>
+          }
+        />
 
         {activeTab === 'buddies' ? (
           <FindBuddiesTab
@@ -1100,10 +1109,14 @@ export function BuddyChatTab({
   viewerProfile,
   focusPeerUsername,
   onOpenBuddies,
+  onActivePeerChange,
+  unreadPeerUsernames = [],
 }: {
   viewerProfile: UserProfile;
   focusPeerUsername: string | null;
   onOpenBuddies: () => void;
+  onActivePeerChange?: (peerUsername: string | null) => void;
+  unreadPeerUsernames?: string[];
 }) {
   const [messages, setMessages] = useState<BuddyChatMessage[]>([]);
   const [selectedPeerUsername, setSelectedPeerUsername] = useState<string | null>(
@@ -1114,6 +1127,15 @@ export function BuddyChatTab({
   const [composerHeight, setComposerHeight] = useState(0);
   const messagesScrollRef = useRef<ScrollView>(null);
   const insets = useSafeAreaInsets();
+  const unreadPeerSet = useMemo(
+    () =>
+      new Set(
+        unreadPeerUsernames
+          .map((username) => username.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    [unreadPeerUsernames],
+  );
 
   type BuddyChatThreadSummary = {
     peerUsername: string;
@@ -1200,6 +1222,12 @@ export function BuddyChatTab({
       setSelectedPeerUsername(nextPeerUsername);
     }
   }, [focusPeerUsername]);
+
+  useEffect(() => {
+    return () => {
+      onActivePeerChange?.(null);
+    };
+  }, [onActivePeerChange]);
 
   const threadSummaries = useMemo<BuddyChatThreadSummary[]>(() => {
     const viewer = viewerProfile.username.trim();
@@ -1322,7 +1350,11 @@ export function BuddyChatTab({
         return messageKey === threadKey;
       })
       .sort((a, b) => a.createdAt - b.createdAt);
-  }, [messages, selectedThread, viewerProfile.username]);
+    }, [messages, selectedThread, viewerProfile.username]);
+
+  useEffect(() => {
+    onActivePeerChange?.(selectedThread?.peerUsername ?? null);
+  }, [onActivePeerChange, selectedThread?.peerUsername]);
 
   const chatComposerBottom =
     layout.bottomNavHeight + Math.max(insets.bottom, 4) + spacing.xs;
@@ -1332,7 +1364,9 @@ export function BuddyChatTab({
 
   const scrollChatToBottom = (animated = true) => {
     requestAnimationFrame(() => {
-      messagesScrollRef.current?.scrollToEnd({ animated });
+      requestAnimationFrame(() => {
+        messagesScrollRef.current?.scrollToEnd({ animated });
+      });
     });
   };
 
@@ -1367,10 +1401,6 @@ export function BuddyChatTab({
       const persisted = await appendBuddyChatMessage(message);
       setMessages(persisted);
       setDraftMessage('');
-      showAppNotice(
-        'Message sent',
-        `Your 1:1 chat with ${selectedThread.peerUsername} is updated.`,
-      );
     } catch (error) {
       showAppNotice(
         'Could not send message',
@@ -1388,21 +1418,34 @@ export function BuddyChatTab({
           { paddingBottom: chatScreenBottomPadding },
         ]}
       >
-      <InfoBanner
-        icon={
-          <Image
-            source={BRAND_LOGO_IMAGE}
-            resizeMode="cover"
-            style={styles.chatInfoLogo}
-          />
-        }
-        title="1:1 Chat"
-        description={
-          isSupabaseConfigured
-            ? 'Private chat with live Supabase updates.'
-            : 'Private chat with the walking buddies you message.'
-        }
-      />
+        <AppHeader
+          title="Chat"
+          subtitle="Private 1:1 threads"
+          right={
+            <AppButton
+              label="Buddies"
+              variant="outline"
+              size="sm"
+              onPress={onOpenBuddies}
+            />
+          }
+        />
+
+        <InfoBanner
+          icon={
+            <Image
+              source={BRAND_LOGO_IMAGE}
+              resizeMode="cover"
+              style={styles.chatInfoLogo}
+            />
+          }
+          title="1:1 Chat"
+          description={
+            isSupabaseConfigured
+              ? 'Private chat with live Supabase updates.'
+              : 'Private chat with the walking buddies you message.'
+          }
+        />
 
       {loading ? (
         <Card style={styles.emptyStateCard}>
@@ -1419,6 +1462,9 @@ export function BuddyChatTab({
               const isSelected =
                 selectedThread?.peerUsername.trim().toLowerCase() ===
                 thread.peerUsername.trim().toLowerCase();
+              const isUnread =
+                unreadPeerSet.has(thread.peerUsername.trim().toLowerCase()) &&
+                !isSelected;
               const preview = thread.lastMessage?.body?.trim();
               return (
                 <Pressable
@@ -1439,7 +1485,11 @@ export function BuddyChatTab({
                     <View style={{ flex: 1 }}>
                       <View style={styles.chatThreadHeader}>
                         <Text style={styles.chatThreadName}>{thread.peerUsername}</Text>
-                        {isSelected ? <Badge label="Active" variant="primary" /> : null}
+                        {isSelected ? (
+                          <Badge label="Active" variant="primary" />
+                        ) : isUnread ? (
+                          <Badge label="New" variant="danger" />
+                        ) : null}
                       </View>
                       <Text style={styles.chatThreadPreview} numberOfLines={2}>
                         {preview
@@ -3012,35 +3062,36 @@ export function PetFriendlyMap({
   return (
     <>
       <ScreenScrollView backgroundColor={colors.surface}>
-        <View style={styles.findHeader}>
-          <View style={styles.mapTitleRow}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.findTitle}>Pet-Friendly Places</Text>
-              <Text style={styles.findSubtitle}>Discover cafes, parks, hotels, and helpful local spots.</Text>
-            </View>
+        <AppHeader
+          title="Pet-Friendly Places"
+          subtitle="Discover cafes, parks, hotels, and helpful local spots."
+          right={
             <AppButton
               label="Add Place"
               size="sm"
               icon={<Plus size={16} color={colors.white} />}
               onPress={() => setShowAddDialog(true)}
             />
-          </View>
+          }
+          body={
+            <View style={{ gap: spacing.sm }}>
+              <InputField
+                value={searchTerm}
+                onChangeText={setSearchTerm}
+                placeholder="Search pet-friendly places..."
+                icon={<Search size={16} color={colors.textSoft} />}
+              />
 
-          <InputField
-            value={searchTerm}
-            onChangeText={setSearchTerm}
-            placeholder="Search pet-friendly places..."
-            icon={<Search size={16} color={colors.textSoft} />}
-          />
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-            <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
-            <Chip label="Food" active={filter === 'restaurant'} onPress={() => setFilter('restaurant')} icon={<Utensils size={14} color={filter === 'restaurant' ? colors.white : colors.textMuted} />} />
-            <Chip label="Parks" active={filter === 'park'} onPress={() => setFilter('park')} icon={<Trees size={14} color={filter === 'park' ? colors.white : colors.textMuted} />} />
-            <Chip label="Hotels" active={filter === 'hotel'} onPress={() => setFilter('hotel')} icon={<Hotel size={14} color={filter === 'hotel' ? colors.white : colors.textMuted} />} />
-            <Chip label="Warnings" active={filter === 'warning'} onPress={() => setFilter('warning')} icon={<AlertTriangle size={14} color={filter === 'warning' ? colors.white : colors.textMuted} />} />
-          </ScrollView>
-        </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+                <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
+                <Chip label="Food" active={filter === 'restaurant'} onPress={() => setFilter('restaurant')} icon={<Utensils size={14} color={filter === 'restaurant' ? colors.white : colors.textMuted} />} />
+                <Chip label="Parks" active={filter === 'park'} onPress={() => setFilter('park')} icon={<Trees size={14} color={filter === 'park' ? colors.white : colors.textMuted} />} />
+                <Chip label="Hotels" active={filter === 'hotel'} onPress={() => setFilter('hotel')} icon={<Hotel size={14} color={filter === 'hotel' ? colors.white : colors.textMuted} />} />
+                <Chip label="Warnings" active={filter === 'warning'} onPress={() => setFilter('warning')} icon={<AlertTriangle size={14} color={filter === 'warning' ? colors.white : colors.textMuted} />} />
+              </ScrollView>
+            </View>
+          }
+        />
 
         <AppMap
           style={styles.mapCanvas}
@@ -3649,11 +3700,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   findButtonRowWrap: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    gap: spacing.sm,
   },
   findButtonRow: {
     flexDirection: 'row',
@@ -3866,7 +3913,7 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: 0,
   },
   cardStack: {
     gap: spacing.md,

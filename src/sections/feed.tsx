@@ -26,6 +26,7 @@ import {
   PlusSquare,
   Search,
   Send,
+  Trash2,
   Zap,
   User,
   Users,
@@ -56,6 +57,7 @@ import {
   InputField,
   LoadingStateCard,
   ScreenScrollView,
+  AppHeader,
 } from '../ui';
 
 const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
@@ -115,6 +117,7 @@ export function HomeFeed({
   onExpandWalking,
   onOpenSearch,
   onOpenNotifications,
+  onDeletePost,
 }: {
   posts: Post[];
   isLoading?: boolean;
@@ -125,6 +128,7 @@ export function HomeFeed({
   onExpandWalking: () => void;
   onOpenSearch: () => void;
   onOpenNotifications: () => void;
+  onDeletePost?: (post: Post) => Promise<boolean> | boolean;
 }) {
   const collapseProgress = useRef(new Animated.Value(0)).current;
   const floatingWalkingVisibleRef = useRef(false);
@@ -214,29 +218,35 @@ export function HomeFeed({
             }
           }}
         >
-          <View style={styles.homeHeader}>
-            <View style={styles.homeBrand}>
-              <Image
-                source={BRAND_LOGO_IMAGE}
-                resizeMode="cover"
-                style={styles.homeBrandLogo}
-              />
-            </View>
-            <View style={styles.homeHeaderActions}>
-              <AppButton
-                variant="ghost"
-                size="icon"
-                icon={<Search size={20} color={colors.text} />}
-                onPress={onOpenSearch}
-              />
-              <AppButton
-                variant="ghost"
-                size="icon"
-                icon={<Bell size={20} color={colors.text} />}
-                onPress={onOpenNotifications}
-              />
-            </View>
-          </View>
+          <AppHeader
+            left={
+              <View style={styles.homeBrand}>
+                <Image
+                  source={BRAND_LOGO_IMAGE}
+                  resizeMode="contain"
+                  style={styles.homeBrandLogo}
+                />
+              </View>
+            }
+            title="Pawchio"
+            subtitle="Home feed"
+            right={
+              <View style={styles.homeHeaderActions}>
+                <AppButton
+                  variant="ghost"
+                  size="icon"
+                  icon={<Search size={20} color={colors.text} />}
+                  onPress={onOpenSearch}
+                />
+                <AppButton
+                  variant="ghost"
+                  size="icon"
+                  icon={<Bell size={20} color={colors.text} />}
+                  onPress={onOpenNotifications}
+                />
+              </View>
+            }
+          />
         </View>
 
         <Animated.View
@@ -274,6 +284,7 @@ export function HomeFeed({
                 viewerAuthUserId={viewerAuthUserId}
                 viewerUsername={viewerUsername}
                 onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
+                onDeletePost={onDeletePost}
                 onReportPostAuthor={(username) => {
                   setBlockedUsernames((current) =>
                     Array.from(new Set([...current, username])),
@@ -339,12 +350,14 @@ function PostCard({
   viewerAuthUserId,
   viewerUsername,
   onAvatarPress,
+  onDeletePost,
   onReportPostAuthor,
 }: {
   post: Post;
   viewerAuthUserId?: string | null;
   viewerUsername: string;
   onAvatarPress: () => void;
+  onDeletePost?: (post: Post) => Promise<boolean> | boolean;
   onReportPostAuthor?: (username: string) => void;
 }) {
   const [liked, setLiked] = useState(false);
@@ -354,6 +367,8 @@ function PostCard({
   const [showOptions, setShowOptions] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeletingPost, setIsDeletingPost] = useState(false);
   const [commentEntries, setCommentEntries] = useState<PostCommentItem[]>(() =>
     post.commentList !== undefined
       ? post.commentList.map((c) => ({ ...c }))
@@ -446,6 +461,23 @@ function PostCard({
       message: `${post.username}: ${post.caption}`,
       fallbackTitle: 'Post copied instead',
     });
+  };
+
+  const handleDeletePost = async () => {
+    if (!isOwnPost || !onDeletePost || isDeletingPost) {
+      return;
+    }
+
+    setIsDeletingPost(true);
+    try {
+      const deleted = await onDeletePost(post);
+      if (deleted) {
+        setShowDeleteConfirm(false);
+        setShowOptions(false);
+      }
+    } finally {
+      setIsDeletingPost(false);
+    }
   };
 
   return (
@@ -594,48 +626,89 @@ function PostCard({
 
       <AppModal
         visible={showOptions}
-        onClose={() => setShowOptions(false)}
+        onClose={() => {
+          setShowOptions(false);
+          setShowDeleteConfirm(false);
+        }}
         presentation="center"
       >
-        <Text style={styles.dialogTitle}>Post actions</Text>
-        <Text style={styles.dialogSubtitle}>
-          Manage or share this post from {post.username}.
-        </Text>
-        <View style={styles.dialogStack}>
-          <AppButton
-            label="Copy Caption"
-            variant="outline"
-            fullWidth
-            onPress={async () => {
-              await copyTextToClipboard(post.caption, 'Caption copied');
-              setShowOptions(false);
-            }}
-          />
-          <AppButton
-            label="Share Post"
-            fullWidth
-            onPress={async () => {
-              await handleSharePost();
-              setShowOptions(false);
-            }}
-          />
-          <AppButton
-            label="Report Post"
-            variant="danger"
-            fullWidth
-            onPress={() => {
-              void (async () => {
-                await blockUsername(post.username);
-                onReportPostAuthor?.(post.username);
-                showAppNotice(
-                  'Report received',
-                  `We flagged ${post.username}'s post for review and hid their content.`,
-                );
-              })();
-              setShowOptions(false);
-            }}
-          />
-        </View>
+        {showDeleteConfirm && isOwnPost && onDeletePost ? (
+          <View style={styles.dialogStack}>
+            <Text style={styles.dialogTitle}>Delete this post?</Text>
+            <Text style={styles.dialogSubtitle}>
+              This will remove the post from your feed and profile. You can't undo this.
+            </Text>
+            <View style={styles.dialogButtonRow}>
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() => setShowDeleteConfirm(false)}
+              />
+              <AppButton
+                label={isDeletingPost ? 'Deleting…' : 'Delete Post'}
+                variant="danger"
+                fullWidth
+                style={{ flex: 1 }}
+                icon={<Trash2 size={16} color={colors.white} />}
+                disabled={isDeletingPost}
+                onPress={() => void handleDeletePost()}
+              />
+            </View>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.dialogTitle}>Post actions</Text>
+            <Text style={styles.dialogSubtitle}>
+              Manage or share this post from {post.username}.
+            </Text>
+            <View style={styles.dialogStack}>
+              <AppButton
+                label="Copy Caption"
+                variant="outline"
+                fullWidth
+                onPress={async () => {
+                  await copyTextToClipboard(post.caption, 'Caption copied');
+                  setShowOptions(false);
+                }}
+              />
+              <AppButton
+                label="Share Post"
+                fullWidth
+                onPress={async () => {
+                  await handleSharePost();
+                  setShowOptions(false);
+                }}
+              />
+              {isOwnPost && onDeletePost ? (
+                <AppButton
+                  label="Delete Post"
+                  variant="danger"
+                  fullWidth
+                  icon={<Trash2 size={16} color={colors.white} />}
+                  onPress={() => setShowDeleteConfirm(true)}
+                />
+              ) : null}
+              <AppButton
+                label="Report Post"
+                variant="danger"
+                fullWidth
+                onPress={() => {
+                  void (async () => {
+                    await blockUsername(post.username);
+                    onReportPostAuthor?.(post.username);
+                    showAppNotice(
+                      'Report received',
+                      `We flagged ${post.username}'s post for review and hid their content.`,
+                    );
+                  })();
+                  setShowOptions(false);
+                }}
+              />
+            </View>
+          </>
+        )}
       </AppModal>
     </>
   );
@@ -1019,21 +1092,25 @@ export function CreatePostModal({
   return (
     <>
       <AppModal visible={visible} onClose={handleDismiss} presentation="sheet">
-      <View style={styles.modalHeader}>
-        <AppButton
-          variant="ghost"
-          size="icon"
-          icon={<ChevronRight size={20} color={colors.text} style={{ transform: [{ rotate: '180deg' }] }} />}
-          onPress={handleDismiss}
-        />
-        <Text style={styles.modalTitle}>New Post</Text>
-        <AppButton
-          label="Share"
-          variant="ghost"
-          onPress={handleShare}
-          textStyle={{ color: colors.primary }}
-        />
-      </View>
+      <AppHeader
+        left={
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<ChevronRight size={20} color={colors.text} style={{ transform: [{ rotate: '180deg' }] }} />}
+            onPress={handleDismiss}
+          />
+        }
+        title="New Post"
+        right={
+          <AppButton
+            label="Share"
+            variant="ghost"
+            onPress={handleShare}
+            textStyle={{ color: colors.primary }}
+          />
+        }
+      />
 
       <View style={styles.createContent}>
         <View style={styles.createAuthorRow}>
@@ -1131,12 +1208,15 @@ export function CreatePostModal({
 
 export function BottomNav({
   activeTab,
+  chatUnreadCount = 0,
   onTabChange,
 }: {
   activeTab: string;
+  chatUnreadCount?: number;
   onTabChange: (tab: 'home' | 'find' | 'chat' | 'create' | 'map' | 'profile') => void;
 }) {
   const insets = useSafeAreaInsets();
+  const chatBadgeLabel = chatUnreadCount > 9 ? '9+' : String(chatUnreadCount);
 
   const tabs = useMemo(
     () => [
@@ -1173,7 +1253,14 @@ export function BottomNav({
                 pressed && { opacity: 0.88 },
               ]}
             >
-              <Icon size={24} color={active ? colors.primary : colors.textSoft} />
+              <View style={styles.bottomNavIconWrap}>
+                <Icon size={24} color={active ? colors.primary : colors.textSoft} />
+                {tab.id === 'chat' && chatUnreadCount > 0 ? (
+                  <View style={styles.bottomNavBadge}>
+                    <Text style={styles.bottomNavBadgeText}>{chatBadgeLabel}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text
                 style={[
                   styles.bottomNavLabel,
@@ -1209,13 +1296,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   homeBrand: {
-    flex: 1,
-    minWidth: 0,
     alignItems: 'flex-start',
   },
   homeBrandLogo: {
-    width: 160,
-    height: 42,
+    width: 116,
+    height: 30,
   },
   homeHeaderActions: {
     flexDirection: 'row',
@@ -1616,6 +1701,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
+  },
+  bottomNavIconWrap: {
+    position: 'relative',
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomNavBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -11,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    backgroundColor: colors.danger,
+    borderWidth: 1,
+    borderColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomNavBadgeText: {
+    fontSize: 9,
+    lineHeight: 11,
+    fontWeight: '700',
+    color: colors.white,
   },
   bottomNavLabel: {
     fontSize: 10,

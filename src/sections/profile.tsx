@@ -25,6 +25,7 @@ import {
   Target,
   TrendingUp,
   Trophy,
+  Trash2,
 } from 'lucide-react-native';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -38,6 +39,7 @@ import {
   Avatar,
   Badge,
   Card,
+  AppHeader,
   LoadingStateCard,
   ProgressBar,
   ScreenScrollView,
@@ -51,6 +53,7 @@ export function EnhancedProfile({
   isLoadingPosts = false,
   isOwnProfile = true,
   onEditProfile,
+  onDeletePost,
   onLogout,
 }: {
   profile: UserProfile;
@@ -58,6 +61,7 @@ export function EnhancedProfile({
   isLoadingPosts?: boolean;
   isOwnProfile?: boolean;
   onEditProfile?: () => void;
+  onDeletePost?: (post: Post) => Promise<boolean> | boolean;
   onLogout?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<'posts' | 'saved'>('posts');
@@ -109,47 +113,50 @@ export function EnhancedProfile({
   return (
     <>
       <ScreenScrollView backgroundColor={colors.surface}>
-        <View style={styles.topBar}>
-          <Text style={styles.topBarTitle}>{profile.username}</Text>
-          <View style={styles.topBarActions}>
-            {isOwnProfile ? (
-              <>
-                <AppButton
-                  variant="ghost"
-                  size="icon"
-                  icon={<LogOut size={20} color={colors.text} />}
-                  onPress={() => setShowLogoutConfirm(true)}
-                />
-                <AppButton
-                  variant="ghost"
-                  size="icon"
-                  icon={<Settings size={20} color={colors.text} />}
-                  onPress={() => setShowSettings(true)}
-                />
-              </>
-            ) : (
-              <>
-                <AppButton
-                  variant="ghost"
-                  size="icon"
-                  icon={<Share2 size={20} color={colors.text} />}
-                  onPress={handleShareProfile}
-                />
-                <AppButton
-                  variant="ghost"
-                  size="icon"
-                  icon={<MessageCircle size={20} color={colors.text} />}
-                  onPress={() =>
-                    showAppNotice(
-                      'Direct messages',
-                      `You can message ${profile.username} from their public profile view.`,
-                    )
-                  }
-                />
-              </>
-            )}
-          </View>
-        </View>
+        <AppHeader
+          title={profile.username}
+          subtitle={isOwnProfile ? 'Your profile' : 'Public profile'}
+          right={
+            <View style={styles.topBarActions}>
+              {isOwnProfile ? (
+                <>
+                  <AppButton
+                    variant="ghost"
+                    size="icon"
+                    icon={<LogOut size={20} color={colors.text} />}
+                    onPress={() => setShowLogoutConfirm(true)}
+                  />
+                  <AppButton
+                    variant="ghost"
+                    size="icon"
+                    icon={<Settings size={20} color={colors.text} />}
+                    onPress={() => setShowSettings(true)}
+                  />
+                </>
+              ) : (
+                <>
+                  <AppButton
+                    variant="ghost"
+                    size="icon"
+                    icon={<Share2 size={20} color={colors.text} />}
+                    onPress={handleShareProfile}
+                  />
+                  <AppButton
+                    variant="ghost"
+                    size="icon"
+                    icon={<MessageCircle size={20} color={colors.text} />}
+                    onPress={() =>
+                      showAppNotice(
+                        'Direct messages',
+                        `You can message ${profile.username} from their public profile view.`,
+                      )
+                    }
+                  />
+                </>
+              )}
+            </View>
+          }
+        />
 
         <View style={styles.profileBody}>
           <View style={styles.profileHero}>
@@ -264,6 +271,8 @@ export function EnhancedProfile({
               posts={posts}
               isLoading={isLoadingPosts}
               emptyMessage="Share your first Pawchio post to fill this grid."
+              canDeletePosts={isOwnProfile}
+              onDeletePost={onDeletePost}
             />
           ) : (
             <View style={styles.emptyState}>
@@ -452,10 +461,6 @@ export function ViewOtherProfile({
       return;
     }
 
-    showAppNotice(
-      'Message sent',
-      `Your note to ${profile.username} is ready to go.`,
-    );
     setMessage('');
     setShowMessageComposer(false);
   };
@@ -463,33 +468,36 @@ export function ViewOtherProfile({
   return (
     <>
       <ScreenScrollView backgroundColor={colors.surface}>
-        <View style={styles.topBar}>
-          <View style={styles.viewProfileTitleWrap}>
-            {onBack ? (
+        <AppHeader
+          left={
+            onBack ? (
               <AppButton
                 variant="ghost"
                 size="icon"
                 icon={<ArrowLeft size={20} color={colors.text} />}
                 onPress={onBack}
               />
-            ) : null}
-            <Text style={styles.topBarTitle}>{profile.username}</Text>
-          </View>
-          <View style={styles.topBarActions}>
-            <AppButton
-              variant="ghost"
-              size="icon"
-              icon={<Share2 size={20} color={colors.text} />}
-              onPress={handleShareProfile}
-            />
-            <AppButton
-              variant="ghost"
-              size="icon"
-              icon={<MessageCircle size={20} color={colors.text} />}
-              onPress={() => setShowMessageComposer(true)}
-            />
-          </View>
-        </View>
+            ) : null
+          }
+          title={profile.username}
+          subtitle="Public profile"
+          right={
+            <View style={styles.topBarActions}>
+              <AppButton
+                variant="ghost"
+                size="icon"
+                icon={<Share2 size={20} color={colors.text} />}
+                onPress={handleShareProfile}
+              />
+              <AppButton
+                variant="ghost"
+                size="icon"
+                icon={<MessageCircle size={20} color={colors.text} />}
+                onPress={() => setShowMessageComposer(true)}
+              />
+            </View>
+          }
+        />
 
         <View style={styles.profileBody}>
           <View style={styles.profileHero}>
@@ -743,21 +751,26 @@ export function EditProfile({
   return (
     <>
       <ScreenScrollView backgroundColor={colors.surface}>
-      <View style={styles.editTopBar}>
-        <AppButton
-          variant="ghost"
-          size="icon"
-          icon={<ArrowLeft size={22} color={colors.text} />}
-          onPress={onBack}
-        />
-        <Text style={styles.topBarTitle}>Edit Profile</Text>
-        <AppButton
-          label={isSaving ? 'Saving…' : 'Save'}
-          size="sm"
-          disabled={isSaving}
-          onPress={() => void handleSave()}
-        />
-      </View>
+      <AppHeader
+        left={
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<ArrowLeft size={22} color={colors.text} />}
+            onPress={onBack}
+          />
+        }
+        title="Edit Profile"
+        subtitle="Update your profile details"
+        right={
+          <AppButton
+            label={isSaving ? 'Saving…' : 'Save'}
+            size="sm"
+            disabled={isSaving}
+            onPress={() => void handleSave()}
+          />
+        }
+      />
 
       <View style={styles.editBody}>
         <View style={styles.photoEditor}>
@@ -1180,12 +1193,43 @@ export function ProfileGrid({
   posts,
   isLoading = false,
   emptyMessage = 'No posts yet',
+  canDeletePosts = false,
+  onDeletePost,
 }: {
   posts: Post[];
   isLoading?: boolean;
   emptyMessage?: string;
+  canDeletePosts?: boolean;
+  onDeletePost?: (post: Post) => Promise<boolean> | boolean;
 }) {
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeletingPost, setIsDeletingPost] = useState(false);
+
+  useEffect(() => {
+    if (selectedPost && !posts.some((post) => post.id === selectedPost.id)) {
+      setSelectedPost(null);
+      setShowDeleteConfirm(false);
+      setIsDeletingPost(false);
+    }
+  }, [posts, selectedPost]);
+
+  const handleDeleteSelectedPost = async () => {
+    if (!selectedPost || !onDeletePost || isDeletingPost) {
+      return;
+    }
+
+    setIsDeletingPost(true);
+    try {
+      const deleted = await onDeletePost(selectedPost);
+      if (deleted) {
+        setSelectedPost(null);
+        setShowDeleteConfirm(false);
+      }
+    } finally {
+      setIsDeletingPost(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -1228,7 +1272,10 @@ export function ProfileGrid({
 
       <AppModal
         visible={!!selectedPost}
-        onClose={() => setSelectedPost(null)}
+        onClose={() => {
+          setSelectedPost(null);
+          setShowDeleteConfirm(false);
+        }}
         presentation="center"
       >
         {selectedPost ? (
@@ -1249,27 +1296,65 @@ export function ProfileGrid({
             <Text style={styles.dialogSubtitle}>
               {selectedPost.username}: {selectedPost.caption}
             </Text>
-            <View style={styles.dialogButtonRow}>
-              <AppButton
-                label="Copy Caption"
-                variant="outline"
-                fullWidth
-                style={{ flex: 1 }}
-                onPress={() => copyTextToClipboard(selectedPost.caption, 'Caption copied')}
-              />
-              <AppButton
-                label="Share"
-                fullWidth
-                style={{ flex: 1 }}
-                onPress={() =>
-                  shareContent({
-                    title: `${selectedPost.petName} on Pawchio`,
-                    message: `${selectedPost.username}: ${selectedPost.caption}`,
-                    fallbackTitle: 'Post copied instead',
-                  })
-                }
-              />
-            </View>
+            {showDeleteConfirm && canDeletePosts && onDeletePost ? (
+              <View style={styles.dialogStack}>
+                <Text style={styles.dialogTitle}>Delete this post?</Text>
+                <Text style={styles.dialogSubtitle}>
+                  This will remove the post from your profile and feed. You can't undo this.
+                </Text>
+                <View style={styles.dialogButtonRow}>
+                  <AppButton
+                    label="Cancel"
+                    variant="outline"
+                    fullWidth
+                    style={{ flex: 1 }}
+                    onPress={() => setShowDeleteConfirm(false)}
+                  />
+                  <AppButton
+                    label={isDeletingPost ? 'Deleting…' : 'Delete Post'}
+                    variant="danger"
+                    fullWidth
+                    style={{ flex: 1 }}
+                    icon={<Trash2 size={16} color={colors.white} />}
+                    disabled={isDeletingPost}
+                    onPress={() => void handleDeleteSelectedPost()}
+                  />
+                </View>
+              </View>
+            ) : (
+              <View style={styles.dialogStack}>
+                <View style={styles.dialogButtonRow}>
+                  <AppButton
+                    label="Copy Caption"
+                    variant="outline"
+                    fullWidth
+                    style={{ flex: 1 }}
+                    onPress={() => copyTextToClipboard(selectedPost.caption, 'Caption copied')}
+                  />
+                  <AppButton
+                    label="Share"
+                    fullWidth
+                    style={{ flex: 1 }}
+                    onPress={() =>
+                      shareContent({
+                        title: `${selectedPost.petName} on Pawchio`,
+                        message: `${selectedPost.username}: ${selectedPost.caption}`,
+                        fallbackTitle: 'Post copied instead',
+                      })
+                    }
+                  />
+                </View>
+                {canDeletePosts && onDeletePost ? (
+                  <AppButton
+                    label="Delete Post"
+                    variant="danger"
+                    fullWidth
+                    icon={<Trash2 size={16} color={colors.white} />}
+                    onPress={() => setShowDeleteConfirm(true)}
+                  />
+                ) : null}
+              </View>
+            )}
           </View>
         ) : null}
       </AppModal>

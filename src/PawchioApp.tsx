@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,8 +13,18 @@ import {
   publicUserRowToProfile,
   type PublicUserRow,
 } from './lib/authProfile';
-import { fetchPostsFromSupabase, insertPostToSupabase } from './lib/posts';
+import {
+  deletePostFromSupabase,
+  fetchPostsFromSupabase,
+  insertPostToSupabase,
+} from './lib/posts';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  loadNotifications,
+  loadReadChatNotificationIds,
+  markChatNotificationsReadByPeer,
+  subscribeNotificationChanges,
+} from './localPersistence';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
 import { colors } from './theme';
 import { AppRoot } from './ui';
@@ -49,6 +59,18 @@ interface StoredAuthSession {
   profile: UserProfile;
 }
 
+function isPostOwnedByCurrentUser(
+  post: Post,
+  authUserId: string | null,
+  username: string,
+) {
+  if (authUserId && post.authorUserId) {
+    return post.authorUserId === authUserId;
+  }
+
+  return post.username === username;
+}
+
 export default function PawchioApp() {
   const [entryStage, setEntryStage] = useState<EntryStage>('splash');
   const [isPreparingEntry, setIsPreparingEntry] = useState(true);
@@ -74,6 +96,11 @@ export default function PawchioApp() {
   const [feedPostsLoading, setFeedPostsLoading] = useState(isSupabaseConfigured);
   const feedPostsLoadedRef = useRef(false);
   const feedPostsLoadingCountRef = useRef(0);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [chatUnreadPeerUsernames, setChatUnreadPeerUsernames] = useState<string[]>(
+    [],
+  );
+  const chatBadgeRefreshSeqRef = useRef(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -295,6 +322,61 @@ export default function PawchioApp() {
   }, [entryStage, supabaseAuthUserId]);
 
   useEffect(() => {
+    if (!isSupabaseConfigured || entryStage !== 'app') {
+      setChatUnreadCount(0);
+      setChatUnreadPeerUsernames([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    const refreshChatBadges = async () => {
+      const requestId = ++chatBadgeRefreshSeqRef.current;
+
+      try {
+        const [notifications, readIds] = await Promise.all([
+          loadNotifications(),
+          loadReadChatNotificationIds(),
+        ]);
+
+        if (cancelled || requestId !== chatBadgeRefreshSeqRef.current) return;
+
+        const readSet = new Set(readIds);
+        const unreadMessages = notifications.filter(
+          (notification) =>
+            notification.type === 'message' && !readSet.has(notification.id),
+        );
+        const nextPeerUsernames = Array.from(
+          new Set(
+            unreadMessages
+              .map((notification) => notification.username.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        );
+
+        setChatUnreadCount(unreadMessages.length);
+        setChatUnreadPeerUsernames(nextPeerUsernames);
+      } catch {
+        if (!cancelled && requestId === chatBadgeRefreshSeqRef.current) {
+          setChatUnreadCount(0);
+          setChatUnreadPeerUsernames([]);
+        }
+      }
+    };
+
+    void refreshChatBadges();
+    const unsubscribe = subscribeNotificationChanges(() => {
+      void refreshChatBadges();
+    });
+
+    return () => {
+      cancelled = true;
+      chatBadgeRefreshSeqRef.current += 1;
+      unsubscribe();
+    };
+  }, [entryStage]);
+
+  useEffect(() => {
     if (!viewingProfile) {
       setViewedUserProfile(null);
       return;
@@ -410,6 +492,30 @@ export default function PawchioApp() {
     return true;
   };
 
+  const handleDeletePost = useCallback(
+    async (post: Post): Promise<boolean> => {
+      if (!isPostOwnedByCurrentUser(post, supabaseAuthUserId, userProfile.username)) {
+        showAppNotice('Cannot delete post', 'You can only delete posts you created.');
+        return false;
+      }
+
+      const result = await deletePostFromSupabase(post.id);
+      if (!result.ok) {
+        showAppNotice('Could not delete post', result.message);
+        return false;
+      }
+
+      setFeedPosts((current) => current.filter((item) => item.id !== post.id));
+      setUserProfile((current) => ({
+        ...current,
+        posts: Math.max(0, current.posts - 1),
+      }));
+
+      return true;
+    },
+    [supabaseAuthUserId, userProfile.username],
+  );
+
   const clearStoredSession = async () => {
     try {
       await AsyncStorage.removeItem(AUTH_SESSION_KEY);
@@ -442,10 +548,29 @@ export default function PawchioApp() {
     setShowWalkingTracker(false);
     setShowEditProfile(false);
     setChatPeerUsername(null);
+    setChatUnreadCount(0);
+    setChatUnreadPeerUsernames([]);
     setViewingProfile(null);
     setViewedUserProfile(null);
     setUserProfile(createEmptyUserProfile());
   };
+
+  const handleActiveChatPeerChange = useCallback((peerUsername: string | null) => {
+    setChatPeerUsername(peerUsername);
+    if (peerUsername) {
+      const normalizedPeer = peerUsername.trim().toLowerCase();
+      chatBadgeRefreshSeqRef.current += 1;
+      void (async () => {
+        const markedCount = await markChatNotificationsReadByPeer(peerUsername);
+        if (markedCount > 0) {
+          setChatUnreadCount((current) => Math.max(0, current - markedCount));
+          setChatUnreadPeerUsernames((current) =>
+            current.filter((username) => username !== normalizedPeer),
+          );
+        }
+      })();
+    }
+  }, []);
 
   const handleShareWalkToFeed = (summary: string) => {
     void (async () => {
@@ -467,6 +592,14 @@ export default function PawchioApp() {
         ...feedPosts.slice(0, 8).map((post) => post.image),
       ]),
     [feedPosts, userProfile],
+  );
+
+  const ownFeedPosts = useMemo(
+    () =>
+      feedPosts.filter((post) =>
+        isPostOwnedByCurrentUser(post, supabaseAuthUserId, userProfile.username),
+      ),
+    [feedPosts, supabaseAuthUserId, userProfile.username],
   );
 
   const renderAppContent = () => {
@@ -515,6 +648,7 @@ export default function PawchioApp() {
             onExpandWalking={() => setShowWalkingTracker(true)}
             onOpenSearch={() => setActiveTab('search')}
             onOpenNotifications={() => setActiveTab('notifications')}
+            onDeletePost={handleDeletePost}
           />
         );
       case 'find':
@@ -533,6 +667,8 @@ export default function PawchioApp() {
             viewerProfile={userProfile}
             focusPeerUsername={chatPeerUsername}
             onOpenBuddies={() => setActiveTab('find')}
+            onActivePeerChange={handleActiveChatPeerChange}
+            unreadPeerUsernames={chatUnreadPeerUsernames}
           />
         );
       case 'map':
@@ -559,10 +695,11 @@ export default function PawchioApp() {
         return (
           <EnhancedProfile
             profile={userProfile}
-            posts={feedPosts.filter((post) => post.username === userProfile.username)}
+            posts={ownFeedPosts}
             isLoadingPosts={feedPostsLoading}
             isOwnProfile
             onEditProfile={() => setShowEditProfile(true)}
+            onDeletePost={handleDeletePost}
             onLogout={handleLogout}
           />
         );
@@ -635,7 +772,11 @@ export default function PawchioApp() {
       </View>
       {entryStage === 'app' ? (
         <>
-          <BottomNav activeTab={activeTab} onTabChange={handleTabChange} />
+          <BottomNav
+            activeTab={activeTab}
+            chatUnreadCount={chatUnreadCount}
+            onTabChange={handleTabChange}
+          />
           <CreatePostModal
             visible={showCreateModal}
             onClose={() => setShowCreateModal(false)}

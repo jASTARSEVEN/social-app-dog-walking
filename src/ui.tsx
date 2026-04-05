@@ -185,6 +185,48 @@ export function SectionHeader({
   );
 }
 
+export function AppHeader({
+  left,
+  title,
+  subtitle,
+  right,
+  body,
+  style,
+  bodyStyle,
+}: {
+  left?: ReactNode;
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  right?: ReactNode;
+  body?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  bodyStyle?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={[styles.appHeader, style]}>
+      <View style={styles.appHeaderRow}>
+        <View style={styles.appHeaderSide}>{left}</View>
+        <View style={styles.appHeaderCenter}>
+          {typeof title === 'string' ? (
+            <Text style={styles.appHeaderTitle}>{title}</Text>
+          ) : (
+            title
+          )}
+          {typeof subtitle === 'string' ? (
+            <Text style={styles.appHeaderSubtitle}>{subtitle}</Text>
+          ) : (
+            subtitle
+          )}
+        </View>
+        <View style={[styles.appHeaderSide, styles.appHeaderSideRight]}>
+          {right}
+        </View>
+      </View>
+      {body ? <View style={[styles.appHeaderBody, bodyStyle]}>{body}</View> : null}
+    </View>
+  );
+}
+
 export function AppButton({
   label,
   onPress,
@@ -1064,6 +1106,47 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 2,
     textAlign: 'center',
+  },
+  appHeader: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  appHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  appHeaderSide: {
+    minWidth: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  appHeaderSideRight: {
+    justifyContent: 'flex-end',
+  },
+  appHeaderCenter: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  appHeaderTitle: {
+    ...typography.h3,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  appHeaderSubtitle: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  appHeaderBody: {
+    marginTop: spacing.xs,
   },
   card: {
     backgroundColor: colors.surface,

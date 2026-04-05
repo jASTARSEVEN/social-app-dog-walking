@@ -36,6 +36,7 @@ import { useGpsLocation } from '../useGpsLocation';
 import {
   AppButton,
   AppModal,
+  AppHeader,
   Badge,
   Card,
   MiniAreaChart,
@@ -406,18 +407,18 @@ export function EnhancedWalkingTracker({
   return (
     <>
       <ScreenScrollView backgroundColor={colors.background}>
-        <View style={styles.topBar}>
-          <AppButton
-            variant="ghost"
-            size="icon"
-            icon={<ArrowLeft size={20} color={colors.text} />}
-            onPress={onBack}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.topBarTitle}>Walking Tracker</Text>
-            <Text style={styles.topBarSubtitle}>Track your adventures with your pup</Text>
-          </View>
-        </View>
+        <AppHeader
+          left={
+            <AppButton
+              variant="ghost"
+              size="icon"
+              icon={<ArrowLeft size={20} color={colors.text} />}
+              onPress={onBack}
+            />
+          }
+          title="Walking Tracker"
+          subtitle="Track your adventures with your pup"
+        />
 
         <View style={styles.content}>
           {!isTracking ? (

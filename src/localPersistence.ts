@@ -16,6 +16,7 @@ const CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY =
 const CUSTOM_MAP_MARKERS_SUPABASE_SOURCE = 'supabase-source-of-truth';
 const JOINED_BUDDY_POST_IDS_KEY = 'pawchio_joined_buddy_post_ids';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
+const READ_CHAT_NOTIFICATION_IDS_KEY = 'pawchio_read_chat_notification_ids';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
 const SWIPE_PASSED_POST_IDS_KEY = 'pawchio_swipe_passed_post_ids';
 const SWIPE_LIKED_POST_IDS_KEY = 'pawchio_swipe_liked_post_ids';
@@ -372,6 +373,60 @@ export async function setJoinedBuddyPostIds(nextIds: string[]): Promise<string[]
 
 export async function loadNotifications(): Promise<NotificationItem[]> {
   return readJson<NotificationItem[]>(NOTIFICATIONS_KEY, []);
+}
+
+export async function loadReadChatNotificationIds(): Promise<string[]> {
+  return readJson<string[]>(READ_CHAT_NOTIFICATION_IDS_KEY, []);
+}
+
+export async function markChatNotificationsReadByPeer(
+  peerUsername: string,
+): Promise<number> {
+  const normalizedPeer = peerUsername.trim().toLowerCase();
+  if (!normalizedPeer) {
+    return 0;
+  }
+
+  const [notifications, readIds] = await Promise.all([
+    loadNotifications(),
+    loadReadChatNotificationIds(),
+  ]);
+
+  const peerNotificationIds = notifications
+    .filter(
+      (notification) =>
+        notification.type === 'message' &&
+        notification.username.trim().toLowerCase() === normalizedPeer,
+    )
+    .map((notification) => notification.id);
+
+  if (!peerNotificationIds.length) {
+    return 0;
+  }
+
+  const liveIds = new Set(notifications.map((notification) => notification.id));
+  const readSet = new Set(readIds);
+  const newlyReadIds = peerNotificationIds.filter(
+    (id) => !readSet.has(id) && liveIds.has(id),
+  );
+  const next = Array.from(new Set([...readIds, ...newlyReadIds])).filter((id) =>
+    liveIds.has(id),
+  );
+
+  const nextSet = new Set(next);
+  const changed =
+    nextSet.size !== readIds.length || readIds.some((id) => !nextSet.has(id));
+
+  if (!changed) {
+    return 0;
+  }
+
+  await AsyncStorage.setItem(
+    READ_CHAT_NOTIFICATION_IDS_KEY,
+    JSON.stringify(next),
+  );
+  emitNotificationChanges();
+  return newlyReadIds.length;
 }
 
 export async function appendNotification(

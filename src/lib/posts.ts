@@ -50,6 +50,41 @@ export async function insertPostToSupabase(
   return { ok: true, id: data.id as string };
 }
 
+export type DeletePostResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+export async function deletePostFromSupabase(
+  postId: string,
+): Promise<DeletePostResult> {
+  if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
+    return { ok: true };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user) {
+    return { ok: false, message: 'You need to be signed in to delete posts.' };
+  }
+
+  const { error } = await supabase
+    .from('posts')
+    .delete()
+    .eq('id', postId)
+    .eq('user_id', session.user.id);
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not delete your post.',
+    };
+  }
+
+  return { ok: true };
+}
+
 type PostAuthorJoin = { username: string; avatar: string } | null;
 
 type PostRowWithAuthor = {
