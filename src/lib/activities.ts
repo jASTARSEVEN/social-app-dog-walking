@@ -1,5 +1,9 @@
 import type { ActivityItem, BuddyPost, Pet } from '../types';
-import { isSupabaseConfigured, supabase } from './supabase';
+import {
+  isSupabaseConfigured,
+  resolveSupabaseAuthUserId,
+  supabase,
+} from './supabase';
 
 export type CommunityPostKind = 'activity' | 'buddy';
 export type CommunityActivityStatus = 'draft' | 'published';
@@ -205,23 +209,22 @@ export function activityItemToBuddyPost(item: ActivityItem): BuddyPost {
 
 export async function insertCommunityDiscoveryPostToSupabase(
   payload: UpsertCommunityActivityPayload,
+  authUserId?: string | null,
 ): Promise<InsertActivityResult> {
   if (!isSupabaseConfigured) {
     return { ok: false, message: 'Supabase is not configured.' };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'Sign in to save this post.' };
   }
 
   const { data, error } = await supabase
     .from('community_activities')
     .insert({
-      user_id: session.user.id,
+      user_id: userId,
       kind: payload.kind,
       title: payload.title,
       activity_type: payload.activityType ?? null,
@@ -261,16 +264,16 @@ export type FetchDiscoveryResult =
   | { ok: true; activityItems: ActivityItem[]; buddyPosts: BuddyPost[] }
   | { ok: false; message: string };
 
-export async function fetchPublishedCommunityDiscoveryFromSupabase(): Promise<FetchDiscoveryResult> {
+export async function fetchPublishedCommunityDiscoveryFromSupabase(
+  authUserId?: string | null,
+): Promise<FetchDiscoveryResult> {
   if (!isSupabaseConfigured) {
     return { ok: true, activityItems: [], buddyPosts: [] };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: true, activityItems: [], buddyPosts: [] };
   }
 

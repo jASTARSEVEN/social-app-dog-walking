@@ -30,7 +30,7 @@ import { UserProfile } from '../types';
 import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
 import { loadWalkHistory } from '../localPersistence';
 
-const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
+const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.png');
 
 type AuthError = string | null;
 
@@ -48,7 +48,7 @@ export function LaunchSplashScreen() {
           <View style={styles.launchIconWrap}>
             <Image
               source={BRAND_LOGO_IMAGE}
-              resizeMode="cover"
+              resizeMode="contain"
               style={styles.launchLogoImage}
             />
           </View>
@@ -79,7 +79,7 @@ export function SplashScreen({
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const history = await loadWalkHistory();
+      const history = await loadWalkHistory({ allowRemote: false });
       if (cancelled) return;
 
       const now = new Date();
@@ -217,7 +217,11 @@ export function LoginScreen({
   onShowSignup,
 }: {
   onBack: () => void;
-  onLoginSuccess: (options: { rememberMe: boolean; profile: UserProfile }) => void;
+  onLoginSuccess: (options: {
+    rememberMe: boolean;
+    profile: UserProfile;
+    authUserId: string;
+  }) => void;
   onShowSignup: () => void;
 }) {
   const [email, setEmail] = useState('');
@@ -278,6 +282,7 @@ export function LoginScreen({
       onLoginSuccess({
         rememberMe,
         profile: publicUserRowToProfile(row as PublicUserRow),
+        authUserId: authData.user.id,
       });
     } finally {
       setIsSubmitting(false);
@@ -360,7 +365,7 @@ export function SignupScreen({
   onShowLogin,
 }: {
   onBack: () => void;
-  onSignupSuccess: (profile: UserProfile) => void;
+  onSignupSuccess: (profile: UserProfile, authUserId: string) => void;
   onShowLogin: () => void;
 }) {
   const [fullName, setFullName] = useState('');
@@ -462,7 +467,7 @@ export function SignupScreen({
     const nextProfile = publicUserRowToProfile(rowInsert);
 
     setIsSubmitting(false);
-    onSignupSuccess(nextProfile);
+    onSignupSuccess(nextProfile, signUpData.user.id);
   };
 
   return (
@@ -791,13 +796,10 @@ const styles = StyleSheet.create({
     width: 240,
     height: 72,
     borderRadius: 20,
-    backgroundColor: colors.white,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
     marginBottom: spacing.lg,
-    ...shadows.card,
   },
   launchLogoImage: {
     width: '100%',

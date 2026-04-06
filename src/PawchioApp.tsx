@@ -55,6 +55,10 @@ const HAS_SEEN_LAUNCH_SPLASH_KEY = 'pawchio_has_seen_launch_splash';
 const AUTH_SESSION_KEY = 'pawchio_auth_session';
 const LAUNCH_SPLASH_DURATION_MS = 1800;
 
+function normalizeUsername(username: string) {
+  return username.trim().toLowerCase();
+}
+
 interface StoredAuthSession {
   profile: UserProfile;
 }
@@ -146,6 +150,7 @@ export default function PawchioApp() {
             if (!profileError && row) {
               const profile = publicUserRowToProfile(row as PublicUserRow);
               setUserProfile(profile);
+              setSupabaseAuthUserId(session.user.id);
               nextPersist = true;
               nextStage = 'app';
               try {
@@ -238,21 +243,14 @@ export default function PawchioApp() {
 
     let cancelled = false;
 
-    void (async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!cancelled) {
-        setSupabaseAuthUserId(session?.user?.id ?? null);
-      }
-    })();
-
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange(
+      (_event: string, session: { user?: { id?: string } | null } | null) => {
       if (cancelled) return;
       setSupabaseAuthUserId(session?.user?.id ?? null);
-    });
+      },
+    );
 
     return () => {
       cancelled = true;
@@ -275,7 +273,7 @@ export default function PawchioApp() {
       }
 
       try {
-        const result = await fetchPostsFromSupabase();
+        const result = await fetchPostsFromSupabase(supabaseAuthUserId);
         if (cancelled) return;
 
         if (result.ok) {
@@ -346,13 +344,17 @@ export default function PawchioApp() {
           (notification) =>
             notification.type === 'message' && !readSet.has(notification.id),
         );
-        const nextPeerUsernames = Array.from(
-          new Set(
-            unreadMessages
-              .map((notification) => notification.username.trim().toLowerCase())
-              .filter(Boolean),
-          ),
-        );
+        const nextPeerUsernames: string[] = [];
+        const seenPeerKeys = new Set<string>();
+        for (const notification of unreadMessages) {
+          const peerUsername = notification.username.trim();
+          const peerKey = normalizeUsername(peerUsername);
+          if (!peerKey || seenPeerKeys.has(peerKey)) {
+            continue;
+          }
+          seenPeerKeys.add(peerKey);
+          nextPeerUsernames.push(peerUsername);
+        }
 
         setChatUnreadCount(unreadMessages.length);
         setChatUnreadPeerUsernames(nextPeerUsernames);
@@ -412,13 +414,9 @@ export default function PawchioApp() {
     };
   }, [feedPosts, viewingProfile]);
 
-  const handleTabChange = (tab: BottomTab | 'create') => {
-    if (tab === 'create') {
-      setShowCreateModal(true);
-      return;
-    }
-
+  const handleTabChange = (tab: BottomTab) => {
     setActiveTab(tab);
+    setChatPeerUsername(null);
     setShowWalkingTracker(false);
     setShowEditProfile(false);
     setViewingProfile(null);
@@ -446,26 +444,23 @@ export default function PawchioApp() {
     let postId = `post-${Date.now()}`;
     let newPostAuthorUserId: string | undefined;
 
-    if (isSupabaseConfigured) {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (session?.user) {
-        newPostAuthorUserId = session.user.id;
-        const result = await insertPostToSupabase({
+    if (isSupabaseConfigured && supabaseAuthUserId) {
+      newPostAuthorUserId = supabaseAuthUserId;
+      const result = await insertPostToSupabase(
+        {
           caption,
           image: resolvedImage,
           petName,
-        });
+        },
+        supabaseAuthUserId,
+      );
 
-        if (!result.ok) {
-          showAppNotice('Could not post', result.message);
-          return false;
-        }
-
-        postId = result.id;
+      if (!result.ok) {
+        showAppNotice('Could not post', result.message);
+        return false;
       }
+
+      postId = result.id;
     }
 
     const nextPost: Post = {
@@ -499,7 +494,7 @@ export default function PawchioApp() {
         return false;
       }
 
-      const result = await deletePostFromSupabase(post.id);
+      const result = await deletePostFromSupabase(post.id, supabaseAuthUserId);
       if (!result.ok) {
         showAppNotice('Could not delete post', result.message);
         return false;
@@ -537,6 +532,7 @@ export default function PawchioApp() {
 
   const handleLogout = () => {
     void clearStoredSession();
+    setSupabaseAuthUserId(null);
     setPersistAuthSession(false);
     setEntryStage('login');
     setFeedPosts([]);
@@ -558,14 +554,14 @@ export default function PawchioApp() {
   const handleActiveChatPeerChange = useCallback((peerUsername: string | null) => {
     setChatPeerUsername(peerUsername);
     if (peerUsername) {
-      const normalizedPeer = peerUsername.trim().toLowerCase();
+      const normalizedPeer = normalizeUsername(peerUsername);
       chatBadgeRefreshSeqRef.current += 1;
       void (async () => {
         const markedCount = await markChatNotificationsReadByPeer(peerUsername);
         if (markedCount > 0) {
           setChatUnreadCount((current) => Math.max(0, current - markedCount));
           setChatUnreadPeerUsernames((current) =>
-            current.filter((username) => username !== normalizedPeer),
+            current.filter((username) => normalizeUsername(username) !== normalizedPeer),
           );
         }
       })();
@@ -610,6 +606,7 @@ export default function PawchioApp() {
           onShareToFeed={handleShareWalkToFeed}
           userAvatar={userProfile.avatar}
           userUsername={userProfile.username}
+          authUserId={supabaseAuthUserId}
         />
       );
     }
@@ -620,6 +617,7 @@ export default function PawchioApp() {
           profile={userProfile}
           onBack={() => setShowEditProfile(false)}
           onSave={setUserProfile}
+          authUserId={supabaseAuthUserId}
         />
       );
     }
@@ -632,6 +630,7 @@ export default function PawchioApp() {
           isLoadingPosts={feedPostsLoading}
           onBack={() => setViewingProfile(null)}
           isFollowing={false}
+          authUserId={supabaseAuthUserId}
         />
       );
     }
@@ -645,6 +644,7 @@ export default function PawchioApp() {
             viewerAuthUserId={supabaseAuthUserId}
             viewerUsername={userProfile.username}
             onAvatarPress={handleAvatarPress}
+            onCreatePost={() => setShowCreateModal(true)}
             onExpandWalking={() => setShowWalkingTracker(true)}
             onOpenSearch={() => setActiveTab('search')}
             onOpenNotifications={() => setActiveTab('notifications')}
@@ -659,6 +659,7 @@ export default function PawchioApp() {
               setChatPeerUsername(peerUsername);
               setActiveTab('chat');
             }}
+            authUserId={supabaseAuthUserId}
           />
         );
       case 'chat':
@@ -669,10 +670,13 @@ export default function PawchioApp() {
             onOpenBuddies={() => setActiveTab('find')}
             onActivePeerChange={handleActiveChatPeerChange}
             unreadPeerUsernames={chatUnreadPeerUsernames}
+            authUserId={supabaseAuthUserId}
           />
         );
       case 'map':
-        return <PetFriendlyMap viewerProfile={userProfile} />;
+        return (
+          <PetFriendlyMap viewerProfile={userProfile} authUserId={supabaseAuthUserId} />
+        );
       case 'search':
         return (
           <SearchTab
@@ -701,6 +705,7 @@ export default function PawchioApp() {
             onEditProfile={() => setShowEditProfile(true)}
             onDeletePost={handleDeletePost}
             onLogout={handleLogout}
+            authUserId={supabaseAuthUserId}
           />
         );
       default:
@@ -721,8 +726,9 @@ export default function PawchioApp() {
         return (
           <LoginScreen
             onBack={() => setEntryStage('splash')}
-            onLoginSuccess={({ rememberMe, profile }) => {
+            onLoginSuccess={({ rememberMe, profile, authUserId }) => {
               setUserProfile(profile);
+              setSupabaseAuthUserId(authUserId);
               setPersistAuthSession(rememberMe);
               if (rememberMe) {
                 void saveStoredSession(profile);
@@ -738,8 +744,9 @@ export default function PawchioApp() {
         return (
           <SignupScreen
             onBack={() => setEntryStage('splash')}
-            onSignupSuccess={(profile) => {
+            onSignupSuccess={(profile, authUserId) => {
               setUserProfile(profile);
+              setSupabaseAuthUserId(authUserId);
               setPersistAuthSession(true);
               void saveStoredSession(profile);
               setEntryStage('app');

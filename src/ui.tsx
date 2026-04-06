@@ -1,6 +1,7 @@
 import React, { ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardTypeOptions,
   Modal,
   Pressable,
@@ -42,6 +43,8 @@ export interface SelectOption {
   label: string;
   value: string;
 }
+
+const BRAND_LOGO_IMAGE = require('./assets/Brand Logo.png');
 
 export function AppRoot({
   children,
@@ -191,6 +194,7 @@ export function AppHeader({
   subtitle,
   right,
   body,
+  brandLogo = false,
   style,
   bodyStyle,
 }: {
@@ -199,13 +203,27 @@ export function AppHeader({
   subtitle?: ReactNode;
   right?: ReactNode;
   body?: ReactNode;
+  brandLogo?: boolean;
   style?: StyleProp<ViewStyle>;
   bodyStyle?: StyleProp<ViewStyle>;
 }) {
+  const sideStyle = brandLogo ? styles.appHeaderBrandSide : styles.appHeaderSide;
+
   return (
     <View style={[styles.appHeader, style]}>
       <View style={styles.appHeaderRow}>
-        <View style={styles.appHeaderSide}>{left}</View>
+        <View style={sideStyle}>
+          {left ? (
+            left
+          ) : brandLogo ? (
+            <Image
+              source={BRAND_LOGO_IMAGE}
+              resizeMode="contain"
+              style={styles.appHeaderBrandLogo}
+              accessibilityLabel="Pawchio logo"
+            />
+          ) : null}
+        </View>
         <View style={styles.appHeaderCenter}>
           {typeof title === 'string' ? (
             <Text style={styles.appHeaderTitle}>{title}</Text>
@@ -218,7 +236,7 @@ export function AppHeader({
             subtitle
           )}
         </View>
-        <View style={[styles.appHeaderSide, styles.appHeaderSideRight]}>
+        <View style={[sideStyle, styles.appHeaderSideRight]}>
           {right}
         </View>
       </View>
@@ -766,18 +784,28 @@ export function InfoBanner({
   description,
   color = colors.primary,
   backgroundColor = colors.blueSoft,
+  style,
 }: {
-  icon: ReactNode;
+  icon?: ReactNode;
   title: string;
   description: string;
   color?: string;
   backgroundColor?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Card style={[styles.infoBanner, { backgroundColor, borderColor: `${color}33` }]}>
-      <View style={[styles.infoBannerIcon, { backgroundColor: `${color}18` }]}>
-        {icon}
-      </View>
+    <Card
+      style={[
+        styles.infoBanner,
+        { backgroundColor, borderColor: `${color}33` },
+        style,
+      ]}
+    >
+      {icon ? (
+        <View style={[styles.infoBannerIcon, { backgroundColor: `${color}18` }]}>
+          {icon}
+        </View>
+      ) : null}
       <View style={{ flex: 1 }}>
         <Text style={styles.infoBannerTitle}>{title}</Text>
         <Text style={styles.infoBannerDescription}>{description}</Text>
@@ -1124,6 +1152,15 @@ const styles = StyleSheet.create({
     minWidth: 52,
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  appHeaderBrandSide: {
+    minWidth: 100,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  appHeaderBrandLogo: {
+    width: 92,
+    height: 30,
   },
   appHeaderSideRight: {
     justifyContent: 'flex-end',

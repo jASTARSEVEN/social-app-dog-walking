@@ -23,7 +23,7 @@ import {
   MapPin,
   MessageCircle,
   MoreHorizontal,
-  PlusSquare,
+  Plus,
   Search,
   Send,
   Trash2,
@@ -59,8 +59,6 @@ import {
   ScreenScrollView,
   AppHeader,
 } from '../ui';
-
-const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.jpg');
 
 async function pickImageFromDevice() {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -114,6 +112,7 @@ export function HomeFeed({
   viewerAuthUserId,
   viewerUsername,
   onAvatarPress,
+  onCreatePost,
   onExpandWalking,
   onOpenSearch,
   onOpenNotifications,
@@ -125,6 +124,7 @@ export function HomeFeed({
   viewerAuthUserId?: string | null;
   viewerUsername: string;
   onAvatarPress: (username: string, avatar: string) => void;
+  onCreatePost: () => void;
   onExpandWalking: () => void;
   onOpenSearch: () => void;
   onOpenNotifications: () => void;
@@ -132,6 +132,7 @@ export function HomeFeed({
 }) {
   const collapseProgress = useRef(new Animated.Value(0)).current;
   const floatingWalkingVisibleRef = useRef(false);
+  const insets = useSafeAreaInsets();
   const [blockedUsernames, setBlockedUsernames] = useState<string[]>([]);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [showFloatingWalking, setShowFloatingWalking] = useState(false);
@@ -158,7 +159,7 @@ export function HomeFeed({
 
     void (async () => {
       const [history, blocked] = await Promise.all([
-        loadWalkHistory(),
+        loadWalkHistory({ authUserId: viewerAuthUserId }),
         loadBlockedUsernames(),
       ]);
       if (cancelled) return;
@@ -170,7 +171,7 @@ export function HomeFeed({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [viewerAuthUserId]);
 
   const blockedSet = useMemo(() => new Set(blockedUsernames), [blockedUsernames]);
   const visiblePosts = useMemo(
@@ -204,7 +205,7 @@ export function HomeFeed({
   return (
     <View style={styles.feedRoot}>
       <ScreenScrollView
-        backgroundColor={colors.background}
+        backgroundColor={colors.surface}
         stickyHeaderIndices={[0]}
         onScroll={handleScroll}
         contentContainerStyle={{ paddingTop: 0 }}
@@ -219,15 +220,7 @@ export function HomeFeed({
           }}
         >
           <AppHeader
-            left={
-              <View style={styles.homeBrand}>
-                <Image
-                  source={BRAND_LOGO_IMAGE}
-                  resizeMode="contain"
-                  style={styles.homeBrandLogo}
-                />
-              </View>
-            }
+            brandLogo
             title="Pawchio"
             subtitle="Home feed"
             right={
@@ -309,6 +302,33 @@ export function HomeFeed({
         </View>
       </ScreenScrollView>
 
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.floatingCreateShell,
+          {
+            bottom: layout.bottomNavHeight + Math.max(insets.bottom, 8) + spacing.lg,
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Create post"
+          onPress={onCreatePost}
+          style={({ pressed }) => [
+            styles.floatingCreateButton,
+            pressed && styles.floatingCreateButtonPressed,
+          ]}
+        >
+          <LinearGradient
+            colors={[colors.primary, colors.primaryDark]}
+            style={styles.floatingCreateButtonGradient}
+          >
+            <Plus size={24} color={colors.white} />
+          </LinearGradient>
+        </Pressable>
+      </View>
+
       <Animated.View
         pointerEvents={showFloatingWalking ? 'auto' : 'none'}
         style={[
@@ -381,6 +401,7 @@ function PostCard({
   const viewerHasCommented =
     Boolean(viewerAuthUserId) &&
     commentEntries.some((c) => c.authorUserId === viewerAuthUserId);
+  const canInteractWithOwnPost = !isOwnPost;
 
   const handleLike = () => {
     if (isOwnPost) {
@@ -397,7 +418,12 @@ function PostCard({
     setLikeCount((current) => current + delta);
 
     void (async () => {
-      const result = await adjustPostLikesInSupabase(post.id, delta, post.authorUserId);
+      const result = await adjustPostLikesInSupabase(
+        post.id,
+        delta,
+        post.authorUserId,
+        viewerAuthUserId,
+      );
       if (!result.ok) {
         setLiked(previousLiked);
         setLikeCount(previousCount);
@@ -407,13 +433,18 @@ function PostCard({
   };
 
   const handleBookmark = () => {
+    if (isOwnPost) {
+      showAppNotice('Cannot save own post', 'You can bookmark other posts, but not your own.');
+      return;
+    }
+
     const next = !bookmarked;
     const previous = bookmarked;
 
     setBookmarked(next);
 
     void (async () => {
-      const result = await setPostBookmarkInSupabase(post.id, next);
+      const result = await setPostBookmarkInSupabase(post.id, next, viewerAuthUserId);
       if (!result.ok) {
         setBookmarked(previous);
         showAppNotice('Could not update bookmark', result.message);
@@ -422,6 +453,11 @@ function PostCard({
   };
 
   const handleCommentSubmit = () => {
+    if (isOwnPost) {
+      showAppNotice('Cannot comment on own post', 'Your own post is read-only.');
+      return;
+    }
+
     const nextComment = commentText.trim();
     if (!nextComment) {
       showAppNotice('Add a comment', 'Write something before posting your reply.');
@@ -445,7 +481,11 @@ function PostCard({
     setCommentText('');
 
     void (async () => {
-      const result = await appendPostCommentToSupabase(post.id, nextComment);
+      const result = await appendPostCommentToSupabase(
+        post.id,
+        nextComment,
+        viewerAuthUserId,
+      );
       if (!result.ok) {
         setCommentEntries(prevEntries);
         setCommentCount(prevCount);
@@ -519,7 +559,7 @@ function PostCard({
               <AppButton
                 variant="ghost"
                 size="icon"
-                disabled={isOwnPost}
+                disabled={!canInteractWithOwnPost}
                 icon={
                   <Heart
                     size={24}
@@ -545,6 +585,7 @@ function PostCard({
             <AppButton
               variant="ghost"
               size="icon"
+              disabled={!canInteractWithOwnPost}
               icon={
                 <Bookmark
                   size={24}
@@ -578,9 +619,11 @@ function PostCard({
       >
         <Text style={styles.dialogTitle}>Comments</Text>
         <Text style={styles.dialogSubtitle}>
-          {viewerHasCommented
-            ? 'You already commented on this post.'
-            : `Reply to ${post.username}'s moment with ${post.petName}.`}
+          {isOwnPost
+            ? 'Comments on your own post are read-only.'
+            : viewerHasCommented
+              ? 'You already commented on this post.'
+              : `Reply to ${post.username}'s moment with ${post.petName}.`}
         </Text>
         <View style={styles.commentList}>
           {commentEntries.map((comment) => (
@@ -596,32 +639,38 @@ function PostCard({
             </View>
           ))}
         </View>
-        <InputField
-          value={commentText}
-          onChangeText={setCommentText}
-          placeholder={
-            viewerHasCommented ? 'One comment per post' : 'Add a comment...'
-          }
-          multiline
-          numberOfLines={3}
-          editable
-        />
-        <View style={styles.dialogButtonRow}>
-          <AppButton
-            label="Close"
-            variant="outline"
-            fullWidth
-            style={{ flex: 1 }}
-            onPress={() => setShowComments(false)}
-          />
-          <AppButton
-            label="Post Comment"
-            fullWidth
-            style={{ flex: 1 }}
-            disabled={!commentText.trim()}
-            onPress={handleCommentSubmit}
-          />
-        </View>
+        {isOwnPost ? (
+          <AppButton label="Close" variant="outline" fullWidth onPress={() => setShowComments(false)} />
+        ) : (
+          <>
+            <InputField
+              value={commentText}
+              onChangeText={setCommentText}
+              placeholder={
+                viewerHasCommented ? 'One comment per post' : 'Add a comment...'
+              }
+              multiline
+              numberOfLines={3}
+              editable
+            />
+            <View style={styles.dialogButtonRow}>
+              <AppButton
+                label="Close"
+                variant="outline"
+                fullWidth
+                style={{ flex: 1 }}
+                onPress={() => setShowComments(false)}
+              />
+              <AppButton
+                label="Post Comment"
+                fullWidth
+                style={{ flex: 1 }}
+                disabled={!commentText.trim()}
+                onPress={handleCommentSubmit}
+              />
+            </View>
+          </>
+        )}
       </AppModal>
 
       <AppModal
@@ -690,22 +739,24 @@ function PostCard({
                   onPress={() => setShowDeleteConfirm(true)}
                 />
               ) : null}
-              <AppButton
-                label="Report Post"
-                variant="danger"
-                fullWidth
-                onPress={() => {
-                  void (async () => {
-                    await blockUsername(post.username);
-                    onReportPostAuthor?.(post.username);
-                    showAppNotice(
-                      'Report received',
-                      `We flagged ${post.username}'s post for review and hid their content.`,
-                    );
-                  })();
-                  setShowOptions(false);
-                }}
-              />
+              {!isOwnPost ? (
+                <AppButton
+                  label="Report Post"
+                  variant="danger"
+                  fullWidth
+                  onPress={() => {
+                    void (async () => {
+                      await blockUsername(post.username);
+                      onReportPostAuthor?.(post.username);
+                      showAppNotice(
+                        'Report received',
+                        `We flagged ${post.username}'s post for review and hid their content.`,
+                      );
+                    })();
+                    setShowOptions(false);
+                  }}
+                />
+              ) : null}
             </View>
           </>
         )}
@@ -1123,7 +1174,7 @@ export function CreatePostModal({
               placeholder="What's your pet up to?"
               multiline
               numberOfLines={5}
-              style={{ marginTop: spacing.sm }}
+              style={{ marginTop: spacing.md }}
             />
           </View>
         </View>
@@ -1213,7 +1264,7 @@ export function BottomNav({
 }: {
   activeTab: string;
   chatUnreadCount?: number;
-  onTabChange: (tab: 'home' | 'find' | 'chat' | 'create' | 'map' | 'profile') => void;
+  onTabChange: (tab: 'home' | 'find' | 'chat' | 'map' | 'profile') => void;
 }) {
   const insets = useSafeAreaInsets();
   const chatBadgeLabel = chatUnreadCount > 9 ? '9+' : String(chatUnreadCount);
@@ -1223,7 +1274,6 @@ export function BottomNav({
       { id: 'home' as const, label: 'Home', icon: Home },
       { id: 'find' as const, label: 'Find', icon: Users },
       { id: 'chat' as const, label: 'Chat', icon: MessageCircle },
-      { id: 'create' as const, label: 'Create', icon: PlusSquare },
       { id: 'map' as const, label: 'Map', icon: MapPin },
       { id: 'profile' as const, label: 'Profile', icon: User },
     ],
@@ -1285,23 +1335,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     zIndex: 3,
   },
-  homeHeader: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  homeBrand: {
-    alignItems: 'flex-start',
-  },
-  homeBrandLogo: {
-    width: 116,
-    height: 30,
-  },
   homeHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1320,6 +1353,27 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 10,
     zIndex: 2,
+  },
+  floatingCreateShell: {
+    position: 'absolute',
+    right: spacing.lg,
+    zIndex: 4,
+  },
+  floatingCreateButton: {
+    borderRadius: 999,
+    ...shadows.card,
+  },
+  floatingCreateButtonPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.96 }],
+  },
+  floatingCreateButtonGradient: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   walkingCard: {
     marginHorizontal: spacing.lg,

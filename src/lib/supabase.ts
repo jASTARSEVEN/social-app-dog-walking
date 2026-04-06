@@ -7,7 +7,10 @@ type Extra = {
   supabaseAnonKey?: string;
 };
 
-type SupabaseClientInstance = ReturnType<typeof createClient>;
+type SupabaseClientInstance = any;
+type GlobalSupabaseState = typeof globalThis & {
+  __pawchioSupabaseClient?: SupabaseClientInstance;
+};
 
 const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
 
@@ -17,6 +20,8 @@ const supabaseAnonKey =
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? extra.supabaseAnonKey ?? '';
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+
+const globalSupabaseState = globalThis as GlobalSupabaseState;
 
 function createMissingConfigClient(): SupabaseClientInstance {
   return new Proxy({} as SupabaseClientInstance, {
@@ -29,12 +34,44 @@ function createMissingConfigClient(): SupabaseClientInstance {
 }
 
 export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey, {
-      auth: {
-        storage: AsyncStorage,
-        autoRefreshToken: true,
-        persistSession: true,
-        detectSessionInUrl: false,
+  ? globalSupabaseState.__pawchioSupabaseClient ??
+    (globalSupabaseState.__pawchioSupabaseClient = createClient(
+      supabaseUrl,
+      supabaseAnonKey,
+      {
+        auth: {
+          storage: AsyncStorage,
+          autoRefreshToken: true,
+          persistSession: true,
+          detectSessionInUrl: false,
+        },
       },
-    })
+    ))
   : createMissingConfigClient();
+
+export async function resolveSupabaseAuthUserId(
+  authUserId?: string | null,
+): Promise<string | null> {
+  if (authUserId === null) {
+    return null;
+  }
+
+  const trimmed = authUserId?.trim();
+  if (trimmed) {
+    return trimmed;
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  return session?.user?.id ?? null;
+}
+
+export async function signOutSupabaseLocally(): Promise<void> {
+  if (!isSupabaseConfigured) {
+    return;
+  }
+
+  await supabase.auth.signOut({ scope: 'local' });
+}

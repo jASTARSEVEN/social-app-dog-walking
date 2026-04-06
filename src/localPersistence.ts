@@ -7,7 +7,11 @@ import {
   SwipeMatch,
   WalkHistoryEntry,
 } from './types';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  isSupabaseConfigured,
+  resolveSupabaseAuthUserId,
+  supabase,
+} from './lib/supabase';
 
 const WALK_HISTORY_KEY = 'pawchio_walk_history';
 const CUSTOM_MAP_MARKERS_KEY = 'pawchio_custom_map_markers';
@@ -31,6 +35,10 @@ const REMOVED_DEMO_INCOMING_USERNAMES = new Set([
 
 type DirectedLike = { from: string; to: string };
 type NotificationChangeListener = () => void;
+type SupabaseAuthOptions = {
+  authUserId?: string | null;
+  allowRemote?: boolean;
+};
 
 const notificationChangeListeners = new Set<NotificationChangeListener>();
 
@@ -68,15 +76,18 @@ async function ensureSupabaseMapMarkerStorageMode(): Promise<void> {
   );
 }
 
-export async function loadWalkHistory(): Promise<WalkHistoryEntry[]> {
+export async function loadWalkHistory(
+  options: SupabaseAuthOptions = {},
+): Promise<WalkHistoryEntry[]> {
   const local = await readJson<WalkHistoryEntry[]>(WALK_HISTORY_KEY, []);
+  const { authUserId, allowRemote = true } = options;
 
-  if (!isSupabaseConfigured) {
+  if (!isSupabaseConfigured || !allowRemote) {
     return local;
   }
 
   try {
-    const remote = await fetchWalkHistoryFromSupabase();
+    const remote = await fetchWalkHistoryFromSupabase(authUserId);
     return mergeByIdAndSortByEndedAtDesc(local, remote);
   } catch {
     return local;
@@ -85,18 +96,21 @@ export async function loadWalkHistory(): Promise<WalkHistoryEntry[]> {
 
 export async function appendWalkHistory(
   entry: WalkHistoryEntry,
+  authUserId?: string | null,
 ): Promise<WalkHistoryEntry[]> {
-  const current = await loadWalkHistory();
+  const current = await loadWalkHistory({ authUserId });
   const next = [entry, ...current.filter((e) => e.id !== entry.id)].slice(0, 24);
   await AsyncStorage.setItem(WALK_HISTORY_KEY, JSON.stringify(next));
 
   // Best-effort sync to Supabase; the prototype continues to work offline.
-  void insertWalkHistoryEntryToSupabase(entry).catch(() => {});
+  void insertWalkHistoryEntryToSupabase(entry, authUserId).catch(() => {});
 
   return next;
 }
 
-export async function loadCustomMapMarkers(): Promise<MapMarker[]> {
+export async function loadCustomMapMarkers(
+  authUserId?: string | null,
+): Promise<MapMarker[]> {
   const local = await readJson<MapMarker[]>(CUSTOM_MAP_MARKERS_KEY, []);
 
   if (!isSupabaseConfigured) {
@@ -106,7 +120,7 @@ export async function loadCustomMapMarkers(): Promise<MapMarker[]> {
   await ensureSupabaseMapMarkerStorageMode();
 
   try {
-    const remote = await fetchCustomMapMarkersFromSupabase();
+    const remote = await fetchCustomMapMarkersFromSupabase(authUserId);
     const next = remote.slice(0, 200);
     await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
     return next;
@@ -121,6 +135,7 @@ export type AppendCustomMapMarkerResult =
 
 export async function appendCustomMapMarker(
   marker: MapMarker,
+  authUserId?: string | null,
 ): Promise<AppendCustomMapMarkerResult> {
   if (!isSupabaseConfigured) {
     const current = await loadCustomMapMarkers();
@@ -131,7 +146,7 @@ export async function appendCustomMapMarker(
 
   await ensureSupabaseMapMarkerStorageMode();
 
-  const result = await insertCustomMapMarkerToSupabase(marker);
+  const result = await insertCustomMapMarkerToSupabase(marker, authUserId);
   if (!result.ok) {
     return result;
   }
@@ -146,12 +161,11 @@ export async function appendCustomMapMarker(
   return { ok: true };
 }
 
-async function fetchWalkHistoryFromSupabase(): Promise<WalkHistoryEntry[]> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  if (!session?.user) return [];
+async function fetchWalkHistoryFromSupabase(
+  authUserId?: string | null,
+): Promise<WalkHistoryEntry[]> {
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+  if (!userId) return [];
 
   const { data, error } = await supabase
     .from('walks')
@@ -170,7 +184,7 @@ async function fetchWalkHistoryFromSupabase(): Promise<WalkHistoryEntry[]> {
       photos
     `,
     )
-    .eq('user_id', session.user.id)
+    .eq('user_id', userId)
     .order('ended_at', { ascending: false })
     .limit(24);
 
@@ -218,18 +232,18 @@ async function fetchWalkHistoryFromSupabase(): Promise<WalkHistoryEntry[]> {
   return out;
 }
 
-async function insertWalkHistoryEntryToSupabase(entry: WalkHistoryEntry) {
+async function insertWalkHistoryEntryToSupabase(
+  entry: WalkHistoryEntry,
+  authUserId?: string | null,
+) {
   if (!isSupabaseConfigured) return;
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  if (!session?.user) return;
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+  if (!userId) return;
 
   // The migrations in `supabase/migrations` create the `public.walks` table.
   const { error } = await supabase.from('walks').insert({
-    user_id: session.user.id,
+    user_id: userId,
     client_id: entry.id,
     started_at: entry.startedAt,
     ended_at: entry.endedAt,
@@ -248,7 +262,14 @@ async function insertWalkHistoryEntryToSupabase(entry: WalkHistoryEntry) {
   }
 }
 
-async function fetchCustomMapMarkersFromSupabase(): Promise<MapMarker[]> {
+async function fetchCustomMapMarkersFromSupabase(
+  authUserId?: string | null,
+): Promise<MapMarker[]> {
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+  if (!userId) {
+    return [];
+  }
+
   const { data, error } = await supabase
     .from('custom_map_markers')
     .select(
@@ -303,21 +324,20 @@ async function fetchCustomMapMarkersFromSupabase(): Promise<MapMarker[]> {
 
 async function insertCustomMapMarkerToSupabase(
   marker: MapMarker,
+  authUserId?: string | null,
 ): Promise<AppendCustomMapMarkerResult> {
   if (!isSupabaseConfigured) {
     return { ok: true };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'You need to be signed in to add a place.' };
   }
 
   const { error } = await supabase.from('custom_map_markers').insert({
-    user_id: session.user.id,
+    user_id: userId,
     client_id: marker.id,
     marker_type: marker.type,
     name: marker.name,
@@ -479,13 +499,15 @@ export async function loadSwipeMatches(): Promise<SwipeMatch[]> {
   return readJson<SwipeMatch[]>(SWIPE_MATCHES_KEY, []);
 }
 
-export async function loadBuddyChatMessages(): Promise<BuddyChatMessage[]> {
+export async function loadBuddyChatMessages(
+  authUserId?: string | null,
+): Promise<BuddyChatMessage[]> {
   if (!isSupabaseConfigured) {
     return [];
   }
 
   try {
-    return await fetchBuddyChatMessagesFromSupabase();
+    return await fetchBuddyChatMessagesFromSupabase(authUserId);
   } catch {
     return [];
   }
@@ -493,18 +515,19 @@ export async function loadBuddyChatMessages(): Promise<BuddyChatMessage[]> {
 
 export async function appendBuddyChatMessage(
   message: BuddyChatMessage,
+  authUserId?: string | null,
 ): Promise<BuddyChatMessage[]> {
   if (!isSupabaseConfigured) {
     throw new Error('Supabase is not configured.');
   }
 
-  const synced = await insertBuddyChatMessageToSupabase(message);
+  const synced = await insertBuddyChatMessageToSupabase(message, authUserId);
   if (!synced) {
     throw new Error('Could not save the message to Supabase.');
   }
 
   try {
-    return await loadBuddyChatMessages();
+    return await loadBuddyChatMessages(authUserId);
   } catch {
     return [message];
   }
@@ -569,16 +592,16 @@ function buddyChatRowToMessage(row: BuddyChatDbRow): BuddyChatMessage {
   };
 }
 
-async function fetchBuddyChatMessagesFromSupabase(): Promise<BuddyChatMessage[]> {
+async function fetchBuddyChatMessagesFromSupabase(
+  authUserId?: string | null,
+): Promise<BuddyChatMessage[]> {
   if (!isSupabaseConfigured) {
     return [];
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return [];
   }
 
@@ -597,7 +620,7 @@ async function fetchBuddyChatMessagesFromSupabase(): Promise<BuddyChatMessage[]>
       created_at
     `,
     )
-    .or(`sender_user_id.eq.${session.user.id},recipient_user_id.eq.${session.user.id}`)
+    .or(`sender_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
     .order('created_at', { ascending: true })
     .limit(300);
 
@@ -605,25 +628,25 @@ async function fetchBuddyChatMessagesFromSupabase(): Promise<BuddyChatMessage[]>
     throw new Error(error.message ?? 'Could not load buddy chats.');
   }
 
-  return (data ?? []).map((row) => buddyChatRowToMessage(row as BuddyChatDbRow));
+  return ((data ?? []) as BuddyChatDbRow[]).map((row) =>
+    buddyChatRowToMessage(row),
+  );
 }
 
 async function insertBuddyChatMessageToSupabase(
   message: BuddyChatMessage,
+  authUserId?: string | null,
 ): Promise<boolean> {
   if (!isSupabaseConfigured) {
     return false;
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const senderUserId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!senderUserId) {
     return false;
   }
 
-  const senderUserId = session.user.id;
   const senderUsername = message.fromUsername.trim();
   const recipientUsername = message.toUsername.trim();
 

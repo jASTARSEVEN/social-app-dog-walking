@@ -1,5 +1,9 @@
 import type { Post, PostCommentItem } from '../types';
-import { isSupabaseConfigured, supabase } from './supabase';
+import {
+  isSupabaseConfigured,
+  resolveSupabaseAuthUserId,
+  supabase,
+} from './supabase';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,19 +24,18 @@ export type InsertPostResult =
 
 export async function insertPostToSupabase(
   payload: CreatePostPayload,
+  authUserId?: string | null,
 ): Promise<InsertPostResult> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'You need to be signed in to post.' };
   }
 
   const { data, error } = await supabase
     .from('posts')
     .insert({
-      user_id: session.user.id,
+      user_id: userId,
       caption: payload.caption,
       image_url: payload.image,
       pet_name: payload.petName,
@@ -56,16 +59,15 @@ export type DeletePostResult =
 
 export async function deletePostFromSupabase(
   postId: string,
+  authUserId?: string | null,
 ): Promise<DeletePostResult> {
   if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
     return { ok: true };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'You need to be signed in to delete posts.' };
   }
 
@@ -73,7 +75,7 @@ export async function deletePostFromSupabase(
     .from('posts')
     .delete()
     .eq('id', postId)
-    .eq('user_id', session.user.id);
+    .eq('user_id', userId);
 
   if (error) {
     return {
@@ -188,12 +190,12 @@ export type FetchPostsResult =
   | { ok: true; posts: Post[] }
   | { ok: false; message: string };
 
-export async function fetchPostsFromSupabase(): Promise<FetchPostsResult> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+export async function fetchPostsFromSupabase(
+  authUserId?: string | null,
+): Promise<FetchPostsResult> {
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: true, posts: [] };
   }
 
@@ -234,20 +236,19 @@ export async function adjustPostLikesInSupabase(
   postId: string,
   delta: -1 | 1,
   authorUserId?: string,
+  authUserId?: string | null,
 ): Promise<AdjustPostLikesResult> {
   if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
     return { ok: true };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'Sign in to like posts.' };
   }
 
-  if (authorUserId && session.user.id === authorUserId) {
+  if (authorUserId && userId === authorUserId) {
     return { ok: false, message: 'You cannot like your own post.' };
   }
 
@@ -273,16 +274,15 @@ export type SetPostBookmarkResult =
 export async function setPostBookmarkInSupabase(
   postId: string,
   bookmarked: boolean,
+  authUserId?: string | null,
 ): Promise<SetPostBookmarkResult> {
   if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
     return { ok: true };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'Sign in to bookmark posts.' };
   }
 
@@ -308,16 +308,15 @@ export type AppendPostCommentResult =
 export async function appendPostCommentToSupabase(
   postId: string,
   body: string,
+  authUserId?: string | null,
 ): Promise<AppendPostCommentResult> {
   if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
     return { ok: true };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'Sign in to comment.' };
   }
 

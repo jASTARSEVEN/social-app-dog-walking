@@ -1,5 +1,5 @@
 import type { Education, Occupation, Pet, UserProfile } from '../types';
-import { supabase } from './supabase';
+import { resolveSupabaseAuthUserId, supabase } from './supabase';
 
 export type PublicUserRow = {
   id: string;
@@ -135,12 +135,11 @@ export type PersistProfileResult =
 
 export async function persistUserProfileToSupabase(
   profile: UserProfile,
+  authUserId?: string | null,
 ): Promise<PersistProfileResult> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const userId = await resolveSupabaseAuthUserId(authUserId);
 
-  if (!session?.user) {
+  if (!userId) {
     return { ok: false, message: 'You need to be signed in to save your profile.' };
   }
 
@@ -153,7 +152,7 @@ export async function persistUserProfileToSupabase(
   const { data: row, error } = await supabase
     .from('users')
     .update(patch)
-    .eq('id', session.user.id)
+    .eq('id', userId)
     .select('*')
     .single();
 

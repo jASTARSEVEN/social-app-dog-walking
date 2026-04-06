@@ -86,11 +86,13 @@ export function EnhancedWalkingTracker({
   onShareToFeed,
   userAvatar,
   userUsername,
+  authUserId,
 }: {
   onBack: () => void;
   onShareToFeed?: (summary: string) => void;
   userAvatar?: string;
   userUsername?: string;
+  authUserId?: string | null;
 }) {
   const {
     permissionState,
@@ -116,7 +118,7 @@ export function EnhancedWalkingTracker({
   useEffect(() => {
     let isActive = true;
 
-    void loadWalkHistory().then((entries) => {
+    void loadWalkHistory({ authUserId }).then((entries) => {
       if (isActive) {
         setWalkHistory(entries);
       }
@@ -382,7 +384,7 @@ export function EnhancedWalkingTracker({
       };
 
       setWalkHistory((current) => [nextHistoryEntry, ...current].slice(0, 24));
-      void appendWalkHistory(nextHistoryEntry);
+      void appendWalkHistory(nextHistoryEntry, authUserId);
 
       void appendNotification({
         id: `notif-walk-${Date.now()}`,
@@ -406,7 +408,7 @@ export function EnhancedWalkingTracker({
 
   return (
     <>
-      <ScreenScrollView backgroundColor={colors.background}>
+      <ScreenScrollView backgroundColor={colors.surface}>
         <AppHeader
           left={
             <AppButton

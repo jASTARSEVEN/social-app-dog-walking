@@ -28,7 +28,10 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  isSupabaseConfigured,
+  signOutSupabaseLocally,
+} from '../lib/supabase';
 import { badgeProgress } from '../constants/profileBadges';
 import { uniqueImageUris } from '../defaults';
 import { colors, radius, spacing, typography } from '../theme';
@@ -55,6 +58,7 @@ export function EnhancedProfile({
   onEditProfile,
   onDeletePost,
   onLogout,
+  authUserId,
 }: {
   profile: UserProfile;
   posts: Post[];
@@ -63,6 +67,7 @@ export function EnhancedProfile({
   onEditProfile?: () => void;
   onDeletePost?: (post: Post) => Promise<boolean> | boolean;
   onLogout?: () => void;
+  authUserId?: string | null;
 }) {
   const [activeTab, setActiveTab] = useState<'posts' | 'saved'>('posts');
   const [showSettings, setShowSettings] = useState(false);
@@ -85,7 +90,7 @@ export function EnhancedProfile({
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const history = await loadWalkHistory();
+      const history = await loadWalkHistory({ authUserId });
       if (cancelled) return;
       const { lifetimeKm, totalWalks, weekKm, growthPercent } =
         computeProfileWalkStats(history);
@@ -100,7 +105,7 @@ export function EnhancedProfile({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authUserId]);
 
   const handleShareProfile = async () => {
     await shareContent({
@@ -114,6 +119,7 @@ export function EnhancedProfile({
     <>
       <ScreenScrollView backgroundColor={colors.surface}>
         <AppHeader
+          brandLogo={isOwnProfile}
           title={profile.username}
           subtitle={isOwnProfile ? 'Your profile' : 'Public profile'}
           right={
@@ -348,11 +354,15 @@ export function EnhancedProfile({
             variant="danger"
             fullWidth
             style={{ flex: 1 }}
-            onPress={() => {
+            onPress={async () => {
               setShowLogoutConfirm(false);
               setShowSettings(false);
               if (isSupabaseConfigured) {
-                void supabase.auth.signOut();
+                try {
+                  await signOutSupabaseLocally();
+                } catch {
+                  // Clear the local app shell even if sign-out storage fails.
+                }
               }
               onLogout?.();
             }}
@@ -369,12 +379,14 @@ export function ViewOtherProfile({
   isLoadingPosts = false,
   onBack,
   isFollowing = false,
+  authUserId,
 }: {
   profile: UserProfile;
   userPosts: Post[];
   isLoadingPosts?: boolean;
   onBack?: () => void;
   isFollowing?: boolean;
+  authUserId?: string | null;
 }) {
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged'>('posts');
   const [following, setFollowing] = useState(isFollowing);
@@ -424,7 +436,7 @@ export function ViewOtherProfile({
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const history = await loadWalkHistory();
+      const history = await loadWalkHistory({ authUserId });
       if (cancelled) return;
       const lifetimeMeters = history.reduce((sum, entry) => sum + entry.distanceMeters, 0);
       setViewerLifetimeDistanceKm(Math.round((lifetimeMeters / 1000) * 10) / 10);
@@ -433,7 +445,7 @@ export function ViewOtherProfile({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authUserId]);
 
   const handleToggleFollow = () => {
     setFollowing((current) => {
@@ -608,10 +620,12 @@ export function EditProfile({
   profile,
   onBack,
   onSave,
+  authUserId,
 }: {
   profile: UserProfile;
   onBack: () => void;
   onSave: (profile: UserProfile) => void;
+  authUserId?: string | null;
 }) {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -621,7 +635,7 @@ export function EditProfile({
   const handleSave = async () => {
     if (isSupabaseConfigured) {
       setIsSaving(true);
-      const result = await persistUserProfileToSupabase(formData);
+      const result = await persistUserProfileToSupabase(formData, authUserId);
       setIsSaving(false);
       if (!result.ok) {
         showAppNotice('Could not save profile', result.message);
