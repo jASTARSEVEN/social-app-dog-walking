@@ -516,7 +516,7 @@ export async function loadBuddyChatMessages(
 export async function appendBuddyChatMessage(
   message: BuddyChatMessage,
   authUserId?: string | null,
-): Promise<BuddyChatMessage[]> {
+): Promise<void> {
   if (!isSupabaseConfigured) {
     throw new Error('Supabase is not configured.');
   }
@@ -524,12 +524,6 @@ export async function appendBuddyChatMessage(
   const synced = await insertBuddyChatMessageToSupabase(message, authUserId);
   if (!synced) {
     throw new Error('Could not save the message to Supabase.');
-  }
-
-  try {
-    return await loadBuddyChatMessages(authUserId);
-  } catch {
-    return [message];
   }
 }
 

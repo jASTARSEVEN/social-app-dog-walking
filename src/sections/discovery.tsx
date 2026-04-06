@@ -1452,8 +1452,9 @@ export function BuddyChatTab({
     scrollChatToBottom();
   }, [selectedThread?.peerUsername, selectedThreadMessages.length]);
 
-  const handleSendMessage = async () => {
-    const nextMessage = draftMessage.trim();
+  const handleSendMessage = () => {
+    const draftBeforeSend = draftMessage;
+    const nextMessage = draftBeforeSend.trim();
     if (!selectedThread) {
       showAppNotice('Pick a chat', 'Choose a buddy to start chatting.');
       return;
@@ -1471,16 +1472,25 @@ export function BuddyChatTab({
       createdAt: Date.now(),
     };
 
-    try {
-      const persisted = await appendBuddyChatMessage(message, authUserId);
-      setMessages(persisted);
-      setDraftMessage('');
-    } catch (error) {
+    setMessages((current) => {
+      if (current.some((entry) => entry.id === message.id)) {
+        return current;
+      }
+
+      return [...current, message].sort((a, b) => a.createdAt - b.createdAt);
+    });
+    setDraftMessage('');
+
+    void appendBuddyChatMessage(message, authUserId).catch((error) => {
+      setMessages((current) =>
+        current.filter((entry) => entry.id !== message.id),
+      );
+      setDraftMessage((current) => (current ? current : draftBeforeSend));
       showAppNotice(
         'Could not send message',
         error instanceof Error ? error.message : 'Please try again in a moment.',
       );
-    }
+    });
   };
 
   return (
@@ -1656,7 +1666,7 @@ export function BuddyChatTab({
                 label="Send"
                 icon={<Send size={16} color={colors.white} />}
                 style={styles.chatComposerSendButton}
-                onPress={() => void handleSendMessage()}
+                onPress={handleSendMessage}
               />
             </View>
           </Card>
