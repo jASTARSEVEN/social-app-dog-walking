@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { Coordinate } from './types';
+import { getGoogleMapsApiKey, loadGoogleMaps } from './googleMaps';
 
 export type LocationPermissionState = 'unknown' | 'granted' | 'denied';
 
@@ -16,6 +17,67 @@ export const DEFAULT_COORDINATE: Coordinate = {
 const EARTH_RADIUS_METERS = 6371000;
 const MAX_ACCEPTABLE_ACCURACY_METERS = 65;
 const MAX_ACCEPTABLE_JUMP_METERS = 250;
+function extractTextValue(value: unknown) {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+
+  if (
+    value &&
+    typeof value === 'object' &&
+    'text' in value &&
+    typeof (value as { text?: unknown }).text === 'string'
+  ) {
+    return ((value as { text: string }).text || '').trim();
+  }
+
+  return '';
+}
+
+function coordinateFromLatLng(
+  value:
+    | { lat?: number | (() => number); lng?: number | (() => number) }
+    | { latitude?: number; longitude?: number }
+    | null
+    | undefined,
+): Coordinate | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const nextValue = value as {
+    lat?: number | (() => number);
+    lng?: number | (() => number);
+    latitude?: number;
+    longitude?: number;
+  };
+
+  const latitude =
+    typeof nextValue.lat === 'function'
+      ? nextValue.lat()
+      : typeof nextValue.latitude === 'number'
+        ? nextValue.latitude
+        : typeof nextValue.lat === 'number'
+          ? nextValue.lat
+          : undefined;
+  const longitude =
+    typeof nextValue.lng === 'function'
+      ? nextValue.lng()
+      : typeof nextValue.longitude === 'number'
+        ? nextValue.longitude
+        : typeof nextValue.lng === 'number'
+          ? nextValue.lng
+          : undefined;
+
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+    return undefined;
+  }
+
+  return {
+    latitude,
+    longitude,
+  };
+}
 
 export async function getForegroundLocationPermissionState(): Promise<LocationPermissionState> {
   try {
@@ -80,6 +142,40 @@ export async function reverseGeocodeCoordinate(
   coordinate: Coordinate,
 ): Promise<string> {
   if (Platform.OS === 'web') {
+    const apiKey = getGoogleMapsApiKey();
+    if (apiKey.trim()) {
+      try {
+        const maps = await loadGoogleMaps(apiKey);
+        if (maps.Geocoder) {
+          const geocoder = new maps.Geocoder();
+          const results = await new Promise<any[]>((resolve) => {
+            geocoder.geocode(
+              {
+                location: {
+                  lat: coordinate.latitude,
+                  lng: coordinate.longitude,
+                },
+              },
+              (nextResults: any[]) => {
+                resolve(nextResults ?? []);
+              },
+            );
+          });
+
+          const first = results[0];
+          if (first) {
+            return (
+              extractTextValue(first.formatted_address) ||
+              extractTextValue(first.name) ||
+              formatCoordinateLabel(coordinate)
+            );
+          }
+        }
+      } catch {
+        return formatCoordinateLabel(coordinate);
+      }
+    }
+
     return formatCoordinateLabel(coordinate);
   }
 

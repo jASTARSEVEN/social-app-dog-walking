@@ -8,24 +8,10 @@ import {
 } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { DEFAULT_COORDINATE } from '../location';
-import { colors, radius, shadows, spacing, typography } from '../theme';
+import { getGoogleMapsApiKey, loadGoogleMaps } from '../googleMaps';
+import { colors, radius, spacing, typography } from '../theme';
 import type { AppMapProps } from './AppMap.types';
-
-declare global {
-  interface Window {
-    __pawchioGoogleMapsInit?: () => void;
-    __pawchioGoogleMapsPromise?: Promise<any>;
-    google?: {
-      maps?: any;
-    };
-  }
-}
-
-const webGoogleMapsApiKey =
-  process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY ??
-  process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY ??
-  process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_API_KEY ??
-  '';
+const webGoogleMapsApiKey = getGoogleMapsApiKey();
 
 export function AppMap({
   style,
@@ -399,56 +385,6 @@ function createDotDataUri(fill: string) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-function loadGoogleMaps(apiKey: string) {
-  if (typeof window === 'undefined') {
-    return Promise.reject(new Error('Google Maps is only available in the browser.'));
-  }
-
-  if (window.google?.maps) {
-    return Promise.resolve(window.google.maps);
-  }
-
-  if (window.__pawchioGoogleMapsPromise) {
-    return window.__pawchioGoogleMapsPromise;
-  }
-
-  window.__pawchioGoogleMapsPromise = new Promise((resolve, reject) => {
-    window.__pawchioGoogleMapsInit = () => {
-      if (window.google?.maps) {
-        resolve(window.google.maps);
-        return;
-      }
-
-      reject(new Error('Google Maps finished loading, but the Maps API is unavailable.'));
-    };
-
-    const existingScript = document.getElementById(
-      'pawchio-google-maps-script',
-    ) as HTMLScriptElement | null;
-
-    if (existingScript) {
-      existingScript.addEventListener('error', () => {
-        reject(new Error('Could not load the Google Maps script.'));
-      });
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.id = 'pawchio-google-maps-script';
-    script.async = true;
-    script.defer = true;
-    script.src =
-      `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}` +
-      '&callback=__pawchioGoogleMapsInit';
-    script.onerror = () => {
-      reject(new Error('Could not load the Google Maps script.'));
-    };
-    document.head.appendChild(script);
-  });
-
-  return window.__pawchioGoogleMapsPromise;
-}
-
 const styles = StyleSheet.create({
   container: {
     overflow: 'hidden',
@@ -478,7 +414,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.96)',
     borderWidth: 1,
     borderColor: colors.borderStrong,
-    ...shadows.card,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 5,
   },
   zoomButtonLabel: {
     fontSize: 22,

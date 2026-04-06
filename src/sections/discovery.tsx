@@ -29,6 +29,7 @@ import {
   Filter,
   Hotel,
   Image as ImageIcon,
+  Clock,
   MapPin,
   MessageCircle,
   Plus,
@@ -279,6 +280,9 @@ type DraftMapLocation = {
   label: string;
 };
 
+const TIME_PICKER_INTERVAL_MINUTES = 30;
+const TIME_PICKER_OPTIONS = buildTimeOptions(TIME_PICKER_INTERVAL_MINUTES);
+
 function createDraftMapLocation(
   coordinate: Coordinate,
   nextLabel?: string,
@@ -288,6 +292,34 @@ function createDraftMapLocation(
     lng: coordinate.longitude,
     label: nextLabel?.trim() ? nextLabel : formatCoordinateLabel(coordinate),
   };
+}
+
+function formatTimeFromMinutes(totalMinutes: number) {
+  const normalizedMinutes = ((totalMinutes % 1440) + 1440) % 1440;
+  const hours24 = Math.floor(normalizedMinutes / 60);
+  const minutes = normalizedMinutes % 60;
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hours24 % 12 || 12;
+
+  return `${hour12}:${minutes.toString().padStart(2, '0')} ${period}`;
+}
+
+function buildTimeOptions(intervalMinutes: number) {
+  const slotCount = Math.floor(1440 / intervalMinutes);
+  return Array.from({ length: slotCount }, (_, index) => {
+    const totalMinutes = index * intervalMinutes;
+    return {
+      id: `time-${totalMinutes}`,
+      label: formatTimeFromMinutes(totalMinutes),
+    };
+  });
+}
+
+function getRoundedCurrentTimeLabel(intervalMinutes = TIME_PICKER_INTERVAL_MINUTES) {
+  const now = new Date();
+  const totalMinutes = now.getHours() * 60 + now.getMinutes();
+  const roundedMinutes = Math.round(totalMinutes / intervalMinutes) * intervalMinutes;
+  return formatTimeFromMinutes(roundedMinutes);
 }
 
 function buildGalleryImages(viewerProfile: UserProfile) {
@@ -2289,6 +2321,16 @@ function PostActivityTab({
     return nextMeetingPoint;
   };
 
+  const handleLocationChange = (nextLocation: string) => {
+    setLocation(nextLocation);
+    if (
+      meetingPoint &&
+      nextLocation.trim().toLowerCase() !== meetingPoint.label.trim().toLowerCase()
+    ) {
+      setMeetingPoint(null);
+    }
+  };
+
   const resolveMeetingPointLabel = async (
     coordinate: Coordinate,
     replaceLocationText = false,
@@ -2478,7 +2520,7 @@ function PostActivityTab({
           label="Activity Title *"
           value={title}
           onChangeText={setTitle}
-          placeholder="e.g., Group Dog Playdate at Riverside Park"
+          placeholder="e.g., Group Dog Playdate at a local park"
         />
 
         <SelectField
@@ -2519,12 +2561,10 @@ function PostActivityTab({
             />
           </View>
           <View style={{ flex: 1 }}>
-            <InputField
+            <TimePickerField
               label="Time *"
               value={time}
-              onChangeText={setTime}
-              placeholder="3:00 PM"
-              icon={<Calendar size={16} color={colors.textSoft} />}
+              onChange={setTime}
             />
           </View>
         </View>
@@ -2532,7 +2572,7 @@ function PostActivityTab({
         <InputField
           label="Location *"
           value={location}
-          onChangeText={setLocation}
+          onChangeText={handleLocationChange}
           placeholder="Enter address or place name"
           icon={<MapPin size={16} color={colors.textSoft} />}
         />
@@ -2840,6 +2880,113 @@ function DatePickerField({
           />
         </View>
       </AppModal>
+  </>
+  );
+}
+
+function TimePickerField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selectedTime = value.trim();
+
+  return (
+    <>
+      <View style={styles.fieldGroup}>
+        <Text style={styles.fieldTitle}>{label}</Text>
+        <Pressable
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => [
+            styles.datePickerField,
+            pressed && { opacity: 0.96 },
+          ]}
+        >
+          <Clock size={16} color={colors.textSoft} />
+          <Text
+            style={[
+              styles.datePickerFieldValue,
+              !selectedTime && styles.datePickerFieldPlaceholder,
+            ]}
+          >
+            {selectedTime || 'Select time'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <AppModal visible={open} onClose={() => setOpen(false)} presentation="center">
+        <View style={styles.modalDialogHeader}>
+          <View style={styles.modalDialogHeaderContent}>
+            <Text style={styles.modalDialogTitle}>{label}</Text>
+            <Text style={styles.modalDialogSubtitle}>
+              Pick the start time for your activity.
+            </Text>
+          </View>
+          <AppButton
+            variant="ghost"
+            size="icon"
+            icon={<X size={18} color={colors.textMuted} />}
+            onPress={() => setOpen(false)}
+          />
+        </View>
+
+        <ScrollView
+          style={{ maxHeight: 360 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.timePickerGrid}
+        >
+          {TIME_PICKER_OPTIONS.map((option) => {
+            const isSelected = option.label === selectedTime;
+            return (
+              <Pressable
+                key={option.id}
+                onPress={() => {
+                  onChange(option.label);
+                  setOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.timePickerOption,
+                  isSelected && styles.timePickerOptionSelected,
+                  pressed && { opacity: 0.92 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.timePickerOptionLabel,
+                    isSelected && styles.timePickerOptionLabelSelected,
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <View style={styles.formActionRow}>
+          <AppButton
+            label="Now"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => {
+              onChange(getRoundedCurrentTimeLabel());
+              setOpen(false);
+            }}
+          />
+          <AppButton
+            label="Close"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={() => setOpen(false)}
+          />
+        </View>
+      </AppModal>
     </>
   );
 }
@@ -2939,6 +3086,16 @@ export function PetFriendlyMap({
     setDescription('');
     setFacilities('');
     setDraftCoordinates(null);
+  };
+
+  const handleAddressChange = (nextAddress: string) => {
+    setAddress(nextAddress);
+    if (
+      draftCoordinates &&
+      nextAddress.trim().toLowerCase() !== draftCoordinates.label.trim().toLowerCase()
+    ) {
+      setDraftCoordinates(null);
+    }
   };
 
   const handleMapMarkerPress = (markerId: string) => {
@@ -3196,8 +3353,8 @@ export function PetFriendlyMap({
           <InputField
             label="Address/Location"
             value={address}
-            onChangeText={setAddress}
-            placeholder="123 Park Ave, NY"
+            onChangeText={handleAddressChange}
+            placeholder="123 Main St, City, Country"
             icon={<MapPin size={16} color={colors.textSoft} />}
           />
           <InputField
@@ -4130,6 +4287,36 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
     marginBottom: spacing.md,
+  },
+  timePickerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  timePickerOption: {
+    width: '31%',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timePickerOptionSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  timePickerOptionLabel: {
+    ...typography.captionStrong,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  timePickerOptionLabelSelected: {
+    color: colors.white,
   },
   calendarWeekdayRow: {
     flexDirection: 'row',
