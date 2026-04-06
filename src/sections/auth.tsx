@@ -13,12 +13,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   AtSign,
-  Dog,
   Footprints,
   Lock,
   Mail,
   MapPin,
-  Star,
   User,
   Users,
 } from 'lucide-react-native';
@@ -192,14 +190,6 @@ export function SplashScreen({
               </Text>
             </Card>
           </View>
-
-          <Card style={styles.collageStatsCard}>
-            <View style={styles.collageStatRow}>
-              <FeaturePoint icon={<Users size={16} color={colors.primary} />} label="Buddy searches" />
-              <FeaturePoint icon={<MapPin size={16} color={colors.primary} />} label="Local places" />
-              <FeaturePoint icon={<Star size={16} color={colors.primary} />} label="Curated activity" />
-            </View>
-          </Card>
         </View>
 
         <View style={styles.splashActionStack}>
@@ -649,21 +639,6 @@ function AuthFormLayout({
   );
 }
 
-function FeaturePoint({
-  icon,
-  label,
-}: {
-  icon: React.ReactNode;
-  label: string;
-}) {
-  return (
-    <View style={styles.featurePoint}>
-      <View style={styles.featurePointIcon}>{icon}</View>
-      <Text style={styles.featurePointLabel}>{label}</Text>
-    </View>
-  );
-}
-
 function MiniStat({
   icon,
   text,
@@ -1024,14 +999,6 @@ const styles = StyleSheet.create({
   collageMiniBody: {
     ...typography.caption,
     color: colors.textMuted,
-  },
-  collageStatsCard: {
-    padding: spacing.md,
-  },
-  collageStatRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
   },
   featurePoint: {
     flex: 1,

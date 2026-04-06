@@ -59,6 +59,7 @@ import {
   appendBuddyChatMessage,
   appendNotification,
   loadJoinedBuddyPostIds,
+  loadJoinedBuddyUsernames,
   loadBuddyChatMessages,
   loadNotifications,
   loadCustomMapMarkers,
@@ -70,6 +71,7 @@ import {
   recordSwipeLikePost,
   recordSwipePassPost,
   setJoinedBuddyPostIds,
+  setJoinedBuddyUsernames,
 } from '../localPersistence';
 import { colors, layout, radius, spacing, typography } from '../theme';
 import {
@@ -225,6 +227,44 @@ function normalizeUsername(username: string) {
 
 function getBuddyChatThreadKey(viewerUsername: string, peerUsername: string) {
   return [normalizeUsername(viewerUsername), normalizeUsername(peerUsername)].sort().join('::');
+}
+
+function parseNearbyRadiusMiles(distanceLabel: string) {
+  const match = distanceLabel.trim().match(/^(\d+(?:\.\d+)?)\s*mi(?:\s+radius)?$/i);
+  if (!match) return null;
+
+  const miles = Number(match[1]);
+  return Number.isFinite(miles) ? miles : null;
+}
+
+function isNearbyBuddyDistance(distanceLabel: string) {
+  const miles = parseNearbyRadiusMiles(distanceLabel);
+  return miles != null && miles <= 3;
+}
+
+function isNearbyActivityDistance(distanceLabel: string) {
+  const normalized = distanceLabel.trim().toLowerCase();
+  if (normalized === 'map pinned') {
+    return true;
+  }
+
+  const miles = parseNearbyRadiusMiles(distanceLabel);
+  return miles != null && miles <= 3;
+}
+
+function deriveJoinedBuddyUsernames(
+  joinedIds: string[],
+  posts: BuddyPost[],
+): string[] {
+  const joinedIdSet = new Set(joinedIds);
+  return Array.from(
+    new Set(
+      posts
+        .filter((post) => joinedIdSet.has(post.id))
+        .map((post) => normalizeUsername(post.username))
+        .filter(Boolean),
+    ),
+  );
 }
 
 function mapRealtimeBuddyChatMessage(row: Record<string, unknown>): BuddyChatMessage | null {
@@ -877,6 +917,7 @@ function FindBuddiesTab({
   const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [joinedIds, setJoinedIds] = useState<string[]>([]);
+  const [joinedBuddyUsernames, setJoinedBuddyUsernamesState] = useState<string[]>([]);
   const [passedSwipeIds, setPassedSwipeIds] = useState<Set<string>>(() => new Set());
   const [likedSwipeIds, setLikedSwipeIds] = useState<Set<string>>(() => new Set());
   const [matchUsernames, setMatchUsernames] = useState<Set<string>>(() => new Set());
@@ -886,13 +927,15 @@ function FindBuddiesTab({
     let cancelled = false;
     void Promise.all([
       loadJoinedBuddyPostIds(),
+      loadJoinedBuddyUsernames(),
       loadSwipePassedPostIds(),
       loadSwipeLikedPostIds(),
       loadSwipeMatches(),
       loadSwipeIncomingUsernames(),
-    ]).then(([joined, passed, liked, matches, incoming]) => {
+    ]).then(([joined, storedBuddyUsernames, passed, liked, matches, incoming]) => {
       if (cancelled) return;
       setJoinedIds(joined);
+      setJoinedBuddyUsernamesState(storedBuddyUsernames);
       setPassedSwipeIds(new Set(passed));
       setLikedSwipeIds(new Set(liked));
       setMatchUsernames(new Set(matches.map((m) => m.peerUsername)));
@@ -903,12 +946,26 @@ function FindBuddiesTab({
     };
   }, []);
 
+  useEffect(() => {
+    if (!joinedIds.length || joinedBuddyUsernames.length > 0 || !posts.length) {
+      return;
+    }
+
+    const nextBuddyUsernames = deriveJoinedBuddyUsernames(joinedIds, posts);
+    if (!nextBuddyUsernames.length) {
+      return;
+    }
+
+    setJoinedBuddyUsernamesState(nextBuddyUsernames);
+    void setJoinedBuddyUsernames(nextBuddyUsernames);
+  }, [joinedIds, joinedBuddyUsernames.length, posts]);
+
   const filtered = useMemo(() => {
     switch (filter) {
       case 'today':
         return posts.filter((post) => post.date === 'Today' || post.date === 'Tomorrow');
       case 'nearby':
-        return posts.filter((post) => post.distance.includes('0.') || post.distance.includes('1.'));
+        return posts.filter((post) => isNearbyBuddyDistance(post.distance));
       case 'large':
         return posts.filter((post) => post.petSize === 'Large');
       default:
@@ -968,6 +1025,9 @@ function FindBuddiesTab({
         ? current.filter((id) => id !== post.id)
         : [...current, post.id];
       void setJoinedBuddyPostIds(next);
+      const nextBuddyUsernames = deriveJoinedBuddyUsernames(next, posts);
+      setJoinedBuddyUsernamesState(nextBuddyUsernames);
+      void setJoinedBuddyUsernames(nextBuddyUsernames);
       return next;
     });
   };
@@ -1698,9 +1758,7 @@ function FindActivitiesTab({
           ['Saturday', 'This Sunday', 'Next Saturday'].includes(activity.date),
         );
       case 'nearby':
-        return items.filter((activity) =>
-          activity.distance.startsWith('0.') || activity.distance.startsWith('1.'),
-        );
+        return items.filter((activity) => isNearbyActivityDistance(activity.distance));
       case 'playdate':
         return items.filter((activity) =>
           activity.type.toLowerCase().includes('play'),

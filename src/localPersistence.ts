@@ -19,6 +19,7 @@ const CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY =
   'pawchio_custom_map_markers_storage_mode';
 const CUSTOM_MAP_MARKERS_SUPABASE_SOURCE = 'supabase-source-of-truth';
 const JOINED_BUDDY_POST_IDS_KEY = 'pawchio_joined_buddy_post_ids';
+const JOINED_BUDDY_USERNAMES_KEY = 'pawchio_joined_buddy_usernames';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
 const READ_CHAT_NOTIFICATION_IDS_KEY = 'pawchio_read_chat_notification_ids';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
@@ -99,7 +100,7 @@ export async function appendWalkHistory(
   authUserId?: string | null,
 ): Promise<WalkHistoryEntry[]> {
   const current = await loadWalkHistory({ authUserId });
-  const next = [entry, ...current.filter((e) => e.id !== entry.id)].slice(0, 24);
+  const next = [entry, ...current.filter((e) => e.id !== entry.id)];
   await AsyncStorage.setItem(WALK_HISTORY_KEY, JSON.stringify(next));
 
   // Best-effort sync to Supabase; the prototype continues to work offline.
@@ -185,8 +186,7 @@ async function fetchWalkHistoryFromSupabase(
     `,
     )
     .eq('user_id', userId)
-    .order('ended_at', { ascending: false })
-    .limit(24);
+    .order('ended_at', { ascending: false });
 
   if (error) {
     // Treat missing tables as "no remote history"; prototype remains functional.
@@ -388,6 +388,27 @@ export async function loadJoinedBuddyPostIds(): Promise<string[]> {
 export async function setJoinedBuddyPostIds(nextIds: string[]): Promise<string[]> {
   const deduped = Array.from(new Set(nextIds));
   await AsyncStorage.setItem(JOINED_BUDDY_POST_IDS_KEY, JSON.stringify(deduped));
+  return deduped;
+}
+
+export async function loadJoinedBuddyUsernames(): Promise<string[]> {
+  return readJson<string[]>(JOINED_BUDDY_USERNAMES_KEY, []);
+}
+
+export async function setJoinedBuddyUsernames(
+  nextUsernames: string[],
+): Promise<string[]> {
+  const deduped = Array.from(
+    new Set(
+      nextUsernames
+        .map((username) => username.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  );
+  await AsyncStorage.setItem(
+    JOINED_BUDDY_USERNAMES_KEY,
+    JSON.stringify(deduped),
+  );
   return deduped;
 }
 

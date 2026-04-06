@@ -21,6 +21,7 @@ import {
   appendNotification,
   appendWalkHistory,
   loadJoinedBuddyPostIds,
+  loadJoinedBuddyUsernames,
   loadWalkHistory,
 } from '../localPersistence';
 import {
@@ -31,7 +32,7 @@ import {
 } from '../location';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { colors, radius, spacing, typography } from '../theme';
-import { WalkHistoryEntry } from '../types';
+import { Coordinate, WalkHistoryEntry } from '../types';
 import { useGpsLocation } from '../useGpsLocation';
 import {
   AppButton,
@@ -81,6 +82,25 @@ function calculateWalkPoints(distanceMeters: number, durationSeconds: number) {
   return Math.max(0, Math.round(distanceKm * POINTS_PER_KM + completionBonus + minutesBonus));
 }
 
+function snapWalkLocationKey(point: Coordinate) {
+  // Snap to a small grid so GPS jitter does not inflate the unique-location count.
+  return `${point.latitude.toFixed(3)},${point.longitude.toFixed(3)}`;
+}
+
+function countUniqueWalkLocations(walkHistory: WalkHistoryEntry[]) {
+  const uniqueLocations = new Set<string>();
+
+  for (const entry of walkHistory) {
+    const route = entry.route ?? [];
+    const anchor = route[route.length - 1] ?? route[0];
+    if (!anchor) continue;
+
+    uniqueLocations.add(snapWalkLocationKey(anchor));
+  }
+
+  return uniqueLocations.size;
+}
+
 export function EnhancedWalkingTracker({
   onBack,
   onShareToFeed,
@@ -112,7 +132,7 @@ export function EnhancedWalkingTracker({
   const [currentAccuracy, setCurrentAccuracy] = useState<number | null>(null);
   const [walkStartedAt, setWalkStartedAt] = useState<string | null>(null);
   const [walkHistory, setWalkHistory] = useState<WalkHistoryEntry[]>([]);
-  const [joinedBuddyPostCount, setJoinedBuddyPostCount] = useState(0);
+  const [joinedBuddyCount, setJoinedBuddyCount] = useState(0);
   const [activeTab, setActiveTab] = useState<'week' | 'month'>('week');
 
   useEffect(() => {
@@ -131,9 +151,12 @@ export function EnhancedWalkingTracker({
 
   useEffect(() => {
     let cancelled = false;
-    void loadJoinedBuddyPostIds().then((ids) => {
+    void Promise.all([
+      loadJoinedBuddyPostIds(),
+      loadJoinedBuddyUsernames(),
+    ]).then(([ids, usernames]) => {
       if (cancelled) return;
-      setJoinedBuddyPostCount(ids.length);
+      setJoinedBuddyCount(usernames.length > 0 ? usernames.length : ids.length);
     });
     return () => {
       cancelled = true;
@@ -214,6 +237,7 @@ export function EnhancedWalkingTracker({
     const lifetimeMiles = analytics.lifetimeMiles;
     const weeklyStreakDays = computeStreakDays(walkHistory);
     const monthlyMiles = analytics.monthlyDistanceMiles;
+    const uniqueLocationsVisited = countUniqueWalkLocations(walkHistory);
 
     const avgPaceMinPerMile = lifetimeMiles > 0 ? analytics.lifetimeSeconds / (lifetimeMiles * 60) : null;
 
@@ -222,16 +246,21 @@ export function EnhancedWalkingTracker({
         return { ...tpl, unlocked: totalWalks >= 1 };
       }
       if (tpl.id === 2) {
-        return { ...tpl, unlocked: lifetimeMiles >= 10, progress: roundTo(lifetimeMiles, 1), target: 10 };
-      }
-      if (tpl.id === 3) {
         return { ...tpl, unlocked: weeklyStreakDays >= 7, progress: weeklyStreakDays, target: 7 };
       }
+      if (tpl.id === 3) {
+        return { ...tpl, unlocked: lifetimeMiles >= 26.2, progress: roundTo(lifetimeMiles, 1), target: 26.2 };
+      }
       if (tpl.id === 4) {
-        return { ...tpl, unlocked: monthlyMiles >= 26.2, progress: roundTo(monthlyMiles, 1), target: 26.2 };
+        return {
+          ...tpl,
+          unlocked: uniqueLocationsVisited >= 10,
+          progress: uniqueLocationsVisited,
+          target: 10,
+        };
       }
       if (tpl.id === 5) {
-        return { ...tpl, unlocked: lifetimeMiles >= 50, progress: roundTo(lifetimeMiles, 1), target: 50 };
+        return { ...tpl, unlocked: monthlyMiles >= 50, progress: roundTo(monthlyMiles, 1), target: 50 };
       }
       if (tpl.id === 6) {
         const pace = avgPaceMinPerMile ?? Infinity;
@@ -243,13 +272,13 @@ export function EnhancedWalkingTracker({
         return { ...tpl, unlocked: lifetimeMiles >= 100, progress: roundTo(lifetimeMiles, 1), target: 100 };
       }
       if (tpl.id === 8) {
-        return { ...tpl, unlocked: joinedBuddyPostCount >= 10, progress: joinedBuddyPostCount, target: 10 };
+        return { ...tpl, unlocked: joinedBuddyCount >= 10, progress: joinedBuddyCount, target: 10 };
       }
       return tpl;
     });
 
     return computed;
-  }, [analytics.lifetimeMiles, analytics.lifetimeSeconds, analytics.monthlyDistanceMiles, joinedBuddyPostCount, walkHistory]);
+  }, [analytics.lifetimeMiles, analytics.lifetimeSeconds, analytics.monthlyDistanceMiles, joinedBuddyCount, walkHistory]);
 
   const weekDistanceChart = useMemo(() => computeWeekDistanceChart(walkHistory), [walkHistory]);
   const weekDurationChart = useMemo(() => computeWeekDurationChart(walkHistory), [walkHistory]);
@@ -383,7 +412,7 @@ export function EnhancedWalkingTracker({
         route: currentRoute,
       };
 
-      setWalkHistory((current) => [nextHistoryEntry, ...current].slice(0, 24));
+      setWalkHistory((current) => [nextHistoryEntry, ...current]);
       void appendWalkHistory(nextHistoryEntry, authUserId);
 
       void appendNotification({
