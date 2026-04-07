@@ -1296,8 +1296,8 @@ export function BottomNav({
       style={[
         styles.bottomNav,
         {
-          paddingBottom: Math.max(insets.bottom, 10),
-          height: layout.bottomNavHeight + Math.max(insets.bottom, 8),
+          paddingTop: spacing.sm,
+          paddingBottom: Math.max(insets.bottom, spacing.sm),
         },
       ]}
     >
@@ -1745,10 +1745,6 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   bottomNav: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
@@ -1758,7 +1754,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 8,
     paddingHorizontal: 2,
   },
   bottomNavItem: {

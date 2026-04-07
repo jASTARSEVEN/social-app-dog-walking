@@ -20,19 +20,25 @@ import { walkingAchievementTemplates } from '../constants/walking';
 import {
   appendNotification,
   appendWalkHistory,
+  loadWalkDistanceUnitPreference,
   loadJoinedBuddyPostIds,
   loadJoinedBuddyUsernames,
   loadWalkHistory,
+  saveWalkDistanceUnitPreference,
 } from '../localPersistence';
 import {
+  DISTANCE_UNIT_OPTIONS,
   calculateRouteDistanceMeters,
   estimateCalories,
   formatDistanceFromMeters,
+  formatPaceFromMeters,
+  getWebLocationRestrictionMessage,
+  metersToDistance,
   metersToMiles,
 } from '../location';
 import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { colors, radius, spacing, typography } from '../theme';
-import { Coordinate, WalkHistoryEntry } from '../types';
+import { Coordinate, DistanceUnit, WalkHistoryEntry } from '../types';
 import { useGpsLocation } from '../useGpsLocation';
 import {
   AppButton,
@@ -51,6 +57,8 @@ import {
 
 const POINTS_PER_KM = 10;
 const COMPLETED_WALK_BONUS = 50;
+const WEEKLY_GOAL_METERS = 30 * 1609.344;
+const MONTHLY_GOAL_METERS = 120 * 1609.344;
 
 function metersToKm(meters: number) {
   return meters / 1000;
@@ -62,16 +70,6 @@ function secondsToHhMm(totalSeconds: number) {
   const mins = Math.floor((safe % 3600) / 60);
   if (hours <= 0) return `${mins}m`;
   return `${hours}h ${mins}m`;
-}
-
-function formatAvgPaceSecondsPerMile(totalDurationSeconds: number, distanceMiles: number) {
-  if (!(distanceMiles > 0)) return '0:00';
-  const secondsPerMile = totalDurationSeconds / distanceMiles;
-  const minutes = Math.floor(secondsPerMile / 60);
-  const seconds = Math.round(secondsPerMile % 60);
-  const normalizedSeconds = seconds === 60 ? 0 : seconds;
-  const normalizedMinutes = seconds === 60 ? minutes + 1 : minutes;
-  return `${normalizedMinutes}:${normalizedSeconds.toString().padStart(2, '0')}`;
 }
 
 function calculateWalkPoints(distanceMeters: number, durationSeconds: number) {
@@ -134,6 +132,8 @@ export function EnhancedWalkingTracker({
   const [walkHistory, setWalkHistory] = useState<WalkHistoryEntry[]>([]);
   const [joinedBuddyCount, setJoinedBuddyCount] = useState(0);
   const [activeTab, setActiveTab] = useState<'week' | 'month'>('week');
+  const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>('mi');
+  const [distanceUnitLoaded, setDistanceUnitLoaded] = useState(false);
 
   useEffect(() => {
     let isActive = true;
@@ -148,6 +148,31 @@ export function EnhancedWalkingTracker({
       isActive = false;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadWalkDistanceUnitPreference().then((unit) => {
+      if (cancelled) {
+        return;
+      }
+
+      setDistanceUnit(unit);
+      setDistanceUnitLoaded(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!distanceUnitLoaded) {
+      return;
+    }
+
+    void saveWalkDistanceUnitPreference(distanceUnit);
+  }, [distanceUnit, distanceUnitLoaded]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,6 +200,7 @@ export function EnhancedWalkingTracker({
       (sum, w) => sum + metersToMiles(w.distanceMeters),
       0,
     );
+    const lifetimeMeters = walkHistory.reduce((sum, w) => sum + w.distanceMeters, 0);
     const lifetimeSeconds = walkHistory.reduce((sum, w) => sum + w.durationSeconds, 0);
 
     const weeklyWalks = walkHistory.filter((w) => {
@@ -186,38 +212,29 @@ export function EnhancedWalkingTracker({
       return !Number.isNaN(endedAtMs) && endedAtMs >= startOfMonth.getTime() && endedAtMs < endOfMonth.getTime();
     });
 
-    const weeklyDistanceMiles = weeklyWalks.reduce((sum, w) => sum + metersToMiles(w.distanceMeters), 0);
     const monthlyDistanceMiles = monthlyWalks.reduce((sum, w) => sum + metersToMiles(w.distanceMeters), 0);
+    const weeklyDistanceMeters = weeklyWalks.reduce((sum, w) => sum + w.distanceMeters, 0);
+    const monthlyDistanceMeters = monthlyWalks.reduce((sum, w) => sum + w.distanceMeters, 0);
     const weeklyDurationSeconds = weeklyWalks.reduce((sum, w) => sum + w.durationSeconds, 0);
     const monthlyDurationSeconds = monthlyWalks.reduce((sum, w) => sum + w.durationSeconds, 0);
     const weeklyCalories = weeklyWalks.reduce((sum, w) => sum + w.calories, 0);
     const monthlyCalories = monthlyWalks.reduce((sum, w) => sum + w.calories, 0);
 
-    const weeklyAvgDistance = weeklyWalks.length
-      ? weeklyDistanceMiles / weeklyWalks.length
-      : 0;
-
-    const monthlyAvgDistance = monthlyWalks.length
-      ? monthlyDistanceMiles / monthlyWalks.length
-      : 0;
-
     const weeklyStats = {
-      totalDistance: roundTo(weeklyDistanceMiles, 2),
+      totalDistanceMeters: weeklyDistanceMeters,
       totalWalks: weeklyWalks.length,
       totalTime: secondsToHhMm(weeklyDurationSeconds),
-      avgDistance: roundTo(weeklyAvgDistance, 2),
-      avgPace: formatAvgPaceSecondsPerMile(weeklyDurationSeconds, weeklyDistanceMiles),
+      avgDistanceMeters: weeklyWalks.length ? weeklyDistanceMeters / weeklyWalks.length : 0,
+      avgPace: formatPaceFromMeters(weeklyDurationSeconds, weeklyDistanceMeters, distanceUnit),
       totalCalories: Math.round(weeklyCalories),
-      monthlyDistanceMiles,
-      monthlyDurationSeconds,
     };
 
     const monthlyStats = {
-      totalDistance: roundTo(monthlyDistanceMiles, 2),
+      totalDistanceMeters: monthlyDistanceMeters,
       totalWalks: monthlyWalks.length,
       totalTime: secondsToHhMm(monthlyDurationSeconds),
-      avgDistance: roundTo(monthlyAvgDistance, 2),
-      avgPace: formatAvgPaceSecondsPerMile(monthlyDurationSeconds, monthlyDistanceMiles),
+      avgDistanceMeters: monthlyWalks.length ? monthlyDistanceMeters / monthlyWalks.length : 0,
+      avgPace: formatPaceFromMeters(monthlyDurationSeconds, monthlyDistanceMeters, distanceUnit),
       totalCalories: Math.round(monthlyCalories),
     };
 
@@ -225,18 +242,21 @@ export function EnhancedWalkingTracker({
       weeklyStats,
       monthlyStats,
       lifetimeMiles,
+      lifetimeMeters,
       lifetimeSeconds,
+      monthlyDistanceMeters,
       monthlyDistanceMiles,
+      weeklyDistanceMeters,
       monthlyWalks,
       weeklyWalks,
     };
-  }, [walkHistory]);
+  }, [walkHistory, distanceUnit]);
 
   const computedAchievements = useMemo(() => {
     const totalWalks = walkHistory.length;
-    const lifetimeMiles = analytics.lifetimeMiles;
+    const lifetimeMiles = metersToMiles(analytics.lifetimeMeters);
     const weeklyStreakDays = computeStreakDays(walkHistory);
-    const monthlyMiles = analytics.monthlyDistanceMiles;
+    const monthlyMiles = metersToMiles(analytics.monthlyDistanceMeters);
     const uniqueLocationsVisited = countUniqueWalkLocations(walkHistory);
 
     const avgPaceMinPerMile = lifetimeMiles > 0 ? analytics.lifetimeSeconds / (lifetimeMiles * 60) : null;
@@ -278,12 +298,35 @@ export function EnhancedWalkingTracker({
     });
 
     return computed;
-  }, [analytics.lifetimeMiles, analytics.lifetimeSeconds, analytics.monthlyDistanceMiles, joinedBuddyCount, walkHistory]);
+  }, [analytics.lifetimeMeters, analytics.lifetimeSeconds, analytics.monthlyDistanceMeters, joinedBuddyCount, walkHistory]);
 
-  const weekDistanceChart = useMemo(() => computeWeekDistanceChart(walkHistory), [walkHistory]);
+  const weekDistanceChart = useMemo(
+    () => computeWeekDistanceChart(walkHistory, distanceUnit),
+    [walkHistory, distanceUnit],
+  );
   const weekDurationChart = useMemo(() => computeWeekDurationChart(walkHistory), [walkHistory]);
-  const monthDistanceChart = useMemo(() => computeLast4WeeksDistanceChart(walkHistory), [walkHistory]);
-  const monthPaceChart = useMemo(() => computeLast4WeeksPaceChart(walkHistory), [walkHistory]);
+  const monthDistanceChart = useMemo(
+    () => computeLast4WeeksDistanceChart(walkHistory, distanceUnit),
+    [walkHistory, distanceUnit],
+  );
+  const monthPaceChart = useMemo(
+    () => computeLast4WeeksPaceChart(walkHistory, distanceUnit),
+    [walkHistory, distanceUnit],
+  );
+
+  const distanceLabel = formatDistanceFromMeters(currentDistanceMeters, distanceUnit);
+  const currentRateLabel = distanceUnit === 'm' ? 'Avg Speed' : 'Avg Pace';
+  const currentRateValue = formatPaceFromMeters(
+    currentDuration,
+    currentDistanceMeters,
+    distanceUnit,
+  );
+  const distanceTrendTitle = `Daily Distance (${distanceUnit})`;
+  const weeklyTrendTitle = `4-Week Distance Trend (${distanceUnit})`;
+  const paceTrendTitle =
+    distanceUnit === 'm'
+      ? 'Average Speed Trend (m/min)'
+      : `Average Pace Trend (min/${distanceUnit})`;
 
   useEffect(() => {
     if (!isTracking || isPaused) return;
@@ -347,22 +390,10 @@ export function EnhancedWalkingTracker({
     };
   }, [isPaused, isTracking, startWatching, stopWatching]);
 
-  const currentDistance = useMemo(
-    () => metersToMiles(currentDistanceMeters),
-    [currentDistanceMeters],
-  );
   const currentCalories = useMemo(
     () => estimateCalories(currentDistanceMeters),
     [currentDistanceMeters],
   );
-
-  const currentPace = useMemo(() => {
-    if (currentDistance <= 0) return '0:00';
-    const secondsPerMile = currentDuration / currentDistance;
-    const minutes = Math.floor(secondsPerMile / 60);
-    const seconds = Math.floor(secondsPerMile % 60);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  }, [currentDistance, currentDuration]);
 
   const latestWalkSummary = useMemo(() => {
     const latestWalk = walkHistory[0];
@@ -370,17 +401,21 @@ export function EnhancedWalkingTracker({
       return null;
     }
 
-    return `${metersToMiles(latestWalk.distanceMeters).toFixed(2)} mi in ${formatDuration(
+    return `${formatDistanceFromMeters(latestWalk.distanceMeters, distanceUnit)} in ${formatDuration(
       latestWalk.durationSeconds,
     )}`;
-  }, [walkHistory]);
+  }, [distanceUnit, walkHistory]);
 
   const handleStartWalk = async () => {
     const initialLocation = await requestCurrentLocation();
     if (!initialLocation) {
+      const reason =
+        getWebLocationRestrictionMessage() ??
+        locationError ??
+        'Allow location access and wait for a GPS fix before starting a tracked walk.';
       showAppNotice(
         'Location required',
-        'Allow location access and wait for a GPS fix before starting a tracked walk.',
+        reason,
       );
       return;
     }
@@ -422,6 +457,7 @@ export function EnhancedWalkingTracker({
         userAvatar: userAvatar || '',
         message: `completed a walk (${formatDistanceFromMeters(
           currentDistanceMeters,
+          distanceUnit,
         )}) · +${nextPointsEarned} points`,
         timestamp: 'Just now',
         postImage: userAvatar || undefined,
@@ -431,9 +467,9 @@ export function EnhancedWalkingTracker({
     setShowShareDialog(true);
   };
 
-  const shareSummaryText = `Walk recap: ${currentDistance.toFixed(2)} miles in ${formatDuration(
+  const shareSummaryText = `Walk recap: ${distanceLabel} in ${formatDuration(
     currentDuration,
-  )}, ${currentCalories} calories, ${currentPace} avg pace.`;
+  )}, ${currentCalories} calories, ${currentRateLabel.toLowerCase()} ${currentRateValue}.`;
 
   return (
     <>
@@ -484,13 +520,12 @@ export function EnhancedWalkingTracker({
                     </Text>
                   ) : null}
                   <Text style={styles.heroFootnote}>
-                    {permissionState === 'granted'
-                      ? 'Location access is ready for live tracking.'
-                      : 'Location access will be requested when you start your walk.'}
+                    {locationError
+                      ? locationError
+                      : permissionState === 'granted'
+                        ? 'Location access is ready for live tracking.'
+                        : 'Location access will be requested when you start your walk.'}
                   </Text>
-                  {locationError ? (
-                    <Text style={styles.heroErrorText}>{locationError}</Text>
-                  ) : null}
                 </View>
               </LinearGradient>
             </Card>
@@ -499,11 +534,11 @@ export function EnhancedWalkingTracker({
               <View style={styles.liveGrid}>
                 <View style={styles.liveMetricBlock}>
                   <Text style={[styles.liveMetricValue, { color: '#16A34A' }]}>
-                    {currentDistance.toFixed(2)}
+                    {distanceLabel}
                   </Text>
                   <View style={styles.liveMetricLabelRow}>
                     <MapPin size={16} color={colors.textSoft} />
-                    <Text style={styles.liveMetricLabel}>Miles</Text>
+                    <Text style={styles.liveMetricLabel}>Distance</Text>
                   </View>
                 </View>
                 <View style={styles.liveMetricBlock}>
@@ -521,8 +556,8 @@ export function EnhancedWalkingTracker({
                 <InfoMetric
                   icon={<Zap size={18} color="#9333EA" />}
                   bubble="#F3E8FF"
-                  value={currentPace}
-                  label="Avg Pace"
+                  value={currentRateValue}
+                  label={currentRateLabel}
                 />
                 <InfoMetric
                   icon={<Target size={18} color="#EA580C" />}
@@ -581,6 +616,20 @@ export function EnhancedWalkingTracker({
             </Card>
           )}
 
+          <Card style={styles.unitCard}>
+            <View style={styles.unitCopy}>
+              <Text style={styles.unitTitle}>Distance units</Text>
+              <Text style={styles.unitSubtitle}>
+                Choose how walk distance is displayed across the tracker.
+              </Text>
+            </View>
+            <SegmentedTabs
+              value={distanceUnit}
+              onChange={setDistanceUnit}
+              options={DISTANCE_UNIT_OPTIONS}
+            />
+          </Card>
+
           <SegmentedTabs
             value={activeTab}
             onChange={setActiveTab}
@@ -599,9 +648,22 @@ export function EnhancedWalkingTracker({
                 </View>
 
                 <View style={styles.quickStatRow}>
-                  <StatTile value={analytics.weeklyStats.totalDistance} label="Total Miles" backgroundColor={colors.greenSoft} textColor="#16A34A" />
+                  <StatTile
+                    value={formatDistanceFromMeters(
+                      analytics.weeklyStats.totalDistanceMeters,
+                      distanceUnit,
+                    )}
+                    label="Total Distance"
+                    backgroundColor={colors.greenSoft}
+                    textColor="#16A34A"
+                  />
                   <StatTile value={analytics.weeklyStats.totalWalks} label="Walks" backgroundColor={colors.blueSoft} textColor="#2563EB" />
-                  <StatTile value={analytics.weeklyStats.avgPace} label="Avg Pace" backgroundColor={colors.purpleSoft} textColor="#7C3AED" />
+                  <StatTile
+                    value={analytics.weeklyStats.avgPace}
+                    label={currentRateLabel}
+                    backgroundColor={colors.purpleSoft}
+                    textColor="#7C3AED"
+                  />
                 </View>
 
                 <View style={styles.analyticsMetaGrid}>
@@ -611,17 +673,23 @@ export function EnhancedWalkingTracker({
 
                 <View style={{ gap: 8 }}>
                   <View style={styles.progressHeader}>
-                    <Text style={styles.progressLabel}>Weekly Goal (30 mi)</Text>
+                    <Text style={styles.progressLabel}>Weekly Goal</Text>
                     <Text style={styles.progressValue}>
-                      {Math.round((analytics.weeklyStats.totalDistance / 30) * 100)}%
+                      {formatDistanceFromMeters(WEEKLY_GOAL_METERS, distanceUnit)}
                     </Text>
                   </View>
-                  <ProgressBar progress={(analytics.weeklyStats.totalDistance / 30) * 100} color="#16A34A" />
+                  <ProgressBar
+                    progress={(analytics.weeklyStats.totalDistanceMeters / WEEKLY_GOAL_METERS) * 100}
+                    color="#16A34A"
+                  />
+                  <Text style={styles.progressCaption}>
+                    {Math.round((analytics.weeklyStats.totalDistanceMeters / WEEKLY_GOAL_METERS) * 100)}% complete
+                  </Text>
                 </View>
               </Card>
 
               <Card style={styles.analyticsCard}>
-                <Text style={styles.analyticsTitle}>Daily Distance</Text>
+                <Text style={styles.analyticsTitle}>{distanceTrendTitle}</Text>
                 <MiniAreaChart data={weekDistanceChart} stroke="#16A34A" fillStart="#16A34A" />
               </Card>
 
@@ -639,9 +707,22 @@ export function EnhancedWalkingTracker({
                 </View>
 
                 <View style={styles.quickStatRow}>
-                  <StatTile value={analytics.monthlyStats.totalDistance} label="Total Miles" backgroundColor={colors.greenSoft} textColor="#16A34A" />
+                  <StatTile
+                    value={formatDistanceFromMeters(
+                      analytics.monthlyStats.totalDistanceMeters,
+                      distanceUnit,
+                    )}
+                    label="Total Distance"
+                    backgroundColor={colors.greenSoft}
+                    textColor="#16A34A"
+                  />
                   <StatTile value={analytics.monthlyStats.totalWalks} label="Walks" backgroundColor={colors.blueSoft} textColor="#2563EB" />
-                  <StatTile value={analytics.monthlyStats.avgPace} label="Avg Pace" backgroundColor={colors.purpleSoft} textColor="#7C3AED" />
+                  <StatTile
+                    value={analytics.monthlyStats.avgPace}
+                    label={currentRateLabel}
+                    backgroundColor={colors.purpleSoft}
+                    textColor="#7C3AED"
+                  />
                 </View>
 
                 <View style={styles.analyticsMetaGrid}>
@@ -651,22 +732,28 @@ export function EnhancedWalkingTracker({
 
                 <View style={{ gap: 8 }}>
                   <View style={styles.progressHeader}>
-                    <Text style={styles.progressLabel}>Monthly Goal (120 mi)</Text>
+                    <Text style={styles.progressLabel}>Monthly Goal</Text>
                     <Text style={styles.progressValue}>
-                      {Math.round((analytics.monthlyStats.totalDistance / 120) * 100)}%
+                      {formatDistanceFromMeters(MONTHLY_GOAL_METERS, distanceUnit)}
                     </Text>
                   </View>
-                  <ProgressBar progress={(analytics.monthlyStats.totalDistance / 120) * 100} color="#16A34A" />
+                  <ProgressBar
+                    progress={(analytics.monthlyStats.totalDistanceMeters / MONTHLY_GOAL_METERS) * 100}
+                    color="#16A34A"
+                  />
+                  <Text style={styles.progressCaption}>
+                    {Math.round((analytics.monthlyStats.totalDistanceMeters / MONTHLY_GOAL_METERS) * 100)}% complete
+                  </Text>
                 </View>
               </Card>
 
               <Card style={styles.analyticsCard}>
-                <Text style={styles.analyticsTitle}>Weekly Progress</Text>
+                <Text style={styles.analyticsTitle}>{weeklyTrendTitle}</Text>
                 <MiniLineChart data={monthDistanceChart} stroke="#16A34A" />
               </Card>
 
               <Card style={styles.analyticsCard}>
-                <Text style={styles.analyticsTitle}>Average Pace Trend (min/mile)</Text>
+                <Text style={styles.analyticsTitle}>{paceTrendTitle}</Text>
                 <MiniAreaChart data={monthPaceChart} stroke="#8B5CF6" fillStart="#8B5CF6" />
               </Card>
             </View>
@@ -762,8 +849,8 @@ export function EnhancedWalkingTracker({
             </View>
             <View style={styles.shareSummaryGrid}>
               <View style={styles.shareSummaryCell}>
-                <Text style={styles.shareSummaryValue}>{currentDistance.toFixed(2)}</Text>
-                <Text style={styles.shareSummaryLabel}>Miles</Text>
+                <Text style={styles.shareSummaryValue}>{distanceLabel}</Text>
+                <Text style={styles.shareSummaryLabel}>Distance</Text>
               </View>
               <View style={styles.shareSummaryCell}>
                 <Text style={styles.shareSummaryValue}>{formatDuration(currentDuration)}</Text>
@@ -776,8 +863,8 @@ export function EnhancedWalkingTracker({
                 <Text style={styles.shareSummaryLabel}>Calories</Text>
               </View>
               <View>
-                <Text style={styles.shareSummaryFooterValue}>{currentPace}</Text>
-                <Text style={styles.shareSummaryLabel}>Avg Pace</Text>
+                <Text style={styles.shareSummaryFooterValue}>{currentRateValue}</Text>
+                <Text style={styles.shareSummaryLabel}>{currentRateLabel}</Text>
               </View>
             </View>
           </LinearGradient>
@@ -787,7 +874,7 @@ export function EnhancedWalkingTracker({
               label="Share to Pawchio Feed"
               fullWidth
               onPress={() => {
-                if (!currentDistance && !currentDuration) {
+                if (!currentDistanceMeters && !currentDuration) {
                   showAppNotice(
                     'No walk to share',
                     'Finish a walk first so there is something worth posting.',
@@ -921,7 +1008,10 @@ function computeStreakDays(walkHistory: WalkHistoryEntry[]) {
   return streak;
 }
 
-function computeWeekDistanceChart(walkHistory: WalkHistoryEntry[]) {
+function computeWeekDistanceChart(
+  walkHistory: WalkHistoryEntry[],
+  distanceUnit: DistanceUnit,
+) {
   const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const start = startOfLocalWeekMonday(new Date());
   const DAY_MS = 24 * 60 * 60 * 1000;
@@ -929,17 +1019,17 @@ function computeWeekDistanceChart(walkHistory: WalkHistoryEntry[]) {
   return labels.map((label, index) => {
     const dayStart = new Date(start.getTime() + index * DAY_MS);
     const dayEnd = new Date(dayStart.getTime() + DAY_MS);
-    let miles = 0;
+    let distance = 0;
 
     for (const entry of walkHistory) {
       const endedAtMs = new Date(entry.endedAt).getTime();
       if (Number.isNaN(endedAtMs)) continue;
       if (endedAtMs >= dayStart.getTime() && endedAtMs < dayEnd.getTime()) {
-        miles += metersToMiles(entry.distanceMeters);
+        distance += metersToDistance(entry.distanceMeters, distanceUnit);
       }
     }
 
-    return { label, value: roundTo(miles, 2) };
+    return { label, value: roundTo(distance, distanceUnit === 'm' ? 0 : 2) };
   });
 }
 
@@ -965,7 +1055,10 @@ function computeWeekDurationChart(walkHistory: WalkHistoryEntry[]) {
   });
 }
 
-function computeLast4WeeksDistanceChart(walkHistory: WalkHistoryEntry[]) {
+function computeLast4WeeksDistanceChart(
+  walkHistory: WalkHistoryEntry[],
+  distanceUnit: DistanceUnit,
+) {
   const labels = ['W1', 'W2', 'W3', 'W4'];
   const startOfThisWeek = startOfLocalWeekMonday(new Date());
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -974,21 +1067,24 @@ function computeLast4WeeksDistanceChart(walkHistory: WalkHistoryEntry[]) {
   return labels.map((label, index) => {
     const weekStart = new Date(start.getTime() + index * WEEK_MS);
     const weekEnd = new Date(weekStart.getTime() + WEEK_MS);
-    let miles = 0;
+    let distance = 0;
 
     for (const entry of walkHistory) {
       const endedAtMs = new Date(entry.endedAt).getTime();
       if (Number.isNaN(endedAtMs)) continue;
       if (endedAtMs >= weekStart.getTime() && endedAtMs < weekEnd.getTime()) {
-        miles += metersToMiles(entry.distanceMeters);
+        distance += metersToDistance(entry.distanceMeters, distanceUnit);
       }
     }
 
-    return { label, value: roundTo(miles, 2) };
+    return { label, value: roundTo(distance, distanceUnit === 'm' ? 0 : 2) };
   });
 }
 
-function computeLast4WeeksPaceChart(walkHistory: WalkHistoryEntry[]) {
+function computeLast4WeeksPaceChart(
+  walkHistory: WalkHistoryEntry[],
+  distanceUnit: DistanceUnit,
+) {
   const labels = ['W1', 'W2', 'W3', 'W4'];
   const startOfThisWeek = startOfLocalWeekMonday(new Date());
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -997,20 +1093,28 @@ function computeLast4WeeksPaceChart(walkHistory: WalkHistoryEntry[]) {
   return labels.map((label, index) => {
     const weekStart = new Date(start.getTime() + index * WEEK_MS);
     const weekEnd = new Date(weekStart.getTime() + WEEK_MS);
-    let miles = 0;
+    let distance = 0;
     let seconds = 0;
 
     for (const entry of walkHistory) {
       const endedAtMs = new Date(entry.endedAt).getTime();
       if (Number.isNaN(endedAtMs)) continue;
       if (endedAtMs >= weekStart.getTime() && endedAtMs < weekEnd.getTime()) {
-        miles += metersToMiles(entry.distanceMeters);
+        distance += metersToDistance(entry.distanceMeters, distanceUnit);
         seconds += entry.durationSeconds;
       }
     }
 
-    const minutesPerMile = miles > 0 ? seconds / 60 / miles : 0;
-    return { label, value: roundTo(minutesPerMile, 1) };
+    if (!(distance > 0) || !(seconds > 0)) {
+      return { label, value: 0 };
+    }
+
+    const rate =
+      distanceUnit === 'm'
+        ? distance / (seconds / 60)
+        : seconds / 60 / distance;
+
+    return { label, value: roundTo(rate, distanceUnit === 'm' ? 0 : 1) };
   });
 }
 
@@ -1183,6 +1287,21 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
+  unitCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  unitCopy: {
+    gap: 4,
+  },
+  unitTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  unitSubtitle: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
   analyticsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1227,6 +1346,12 @@ const styles = StyleSheet.create({
   progressValue: {
     ...typography.bodyStrong,
     color: colors.text,
+  },
+  progressCaption: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: 'right',
+    marginTop: 2,
   },
   achievementTitleRow: {
     flexDirection: 'row',

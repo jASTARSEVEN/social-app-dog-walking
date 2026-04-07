@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   BuddyPost,
   BuddyChatMessage,
+  DistanceUnit,
   MapMarker,
   NotificationItem,
   SwipeMatch,
@@ -14,6 +15,7 @@ import {
 } from './lib/supabase';
 
 const WALK_HISTORY_KEY = 'pawchio_walk_history';
+const WALK_DISTANCE_UNIT_KEY = 'pawchio_walk_distance_unit';
 const CUSTOM_MAP_MARKERS_KEY = 'pawchio_custom_map_markers';
 const CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY =
   'pawchio_custom_map_markers_storage_mode';
@@ -58,6 +60,10 @@ function emitNotificationChanges() {
   }
 }
 
+function isDistanceUnit(value: unknown): value is DistanceUnit {
+  return value === 'mi' || value === 'km' || value === 'm';
+}
+
 async function ensureSupabaseMapMarkerStorageMode(): Promise<void> {
   if (!isSupabaseConfigured) {
     return;
@@ -93,6 +99,20 @@ export async function loadWalkHistory(
   } catch {
     return local;
   }
+}
+
+export async function loadWalkDistanceUnitPreference(): Promise<DistanceUnit> {
+  const raw = await AsyncStorage.getItem(WALK_DISTANCE_UNIT_KEY);
+  return isDistanceUnit(raw) ? raw : 'mi';
+}
+
+export async function saveWalkDistanceUnitPreference(
+  unit: DistanceUnit,
+): Promise<void> {
+  await AsyncStorage.setItem(
+    WALK_DISTANCE_UNIT_KEY,
+    isDistanceUnit(unit) ? unit : 'mi',
+  );
 }
 
 export async function appendWalkHistory(

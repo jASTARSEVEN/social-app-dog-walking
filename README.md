@@ -18,15 +18,16 @@ npm run ios
 
 These are direct Expo local-run commands:
 
-- `web` runs `expo start --web`
-- `android` runs `expo start`
-- `ios` runs `expo start`
+- `web` starts Expo web and fronts it with a local HTTPS proxy so the browser session serves on a secure `https://localhost:<port>` URL for GPS testing
+- `android` runs `expo start --android`
+- `ios` runs `expo start --ios`
 
 Platform notes:
 
 - `android` and `ios` now start the Expo dev server like a mobile QR flow.
 - Open the app on your phone with Expo Go by scanning the QR code from the terminal.
 - This avoids local Android SDK and Xcode simulator requirements for basic development.
+- The first `npm run web` on a machine will add the local mkcert CA to the browser trust store and generate trusted localhost certificates automatically, so the secure web URL should open without the usual browser certificate warning.
 
 ## Build artifacts
 

@@ -13,6 +13,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -54,6 +56,7 @@ import {
   reverseGeocodeCoordinate,
 } from '../location';
 import { useGpsLocation } from '../useGpsLocation';
+import { useApproximateWebLocation } from '../useApproximateWebLocation';
 import {
   appendCustomMapMarker,
   appendBuddyChatMessage,
@@ -322,6 +325,10 @@ type DraftMapLocation = {
 
 const TIME_PICKER_INTERVAL_MINUTES = 30;
 const TIME_PICKER_OPTIONS = buildTimeOptions(TIME_PICKER_INTERVAL_MINUTES);
+const APPROXIMATE_WEB_LOCATION_MESSAGE =
+  'This web deployment is not using HTTPS, so Pawchio is showing an approximate location from your IP address instead of exact GPS.';
+const APPROXIMATE_WEB_LOCATION_LOADING_MESSAGE =
+  'Checking for a rough IP-based location while exact web GPS is blocked on this deployment.';
 
 function createDraftMapLocation(
   coordinate: Coordinate,
@@ -367,6 +374,68 @@ function buildGalleryImages(viewerProfile: UserProfile) {
     viewerProfile.avatar,
     ...viewerProfile.pets.map((pet) => pet.image),
   ]);
+}
+
+function DiscoveryLocationBanner({
+  exactLocation,
+  exactLocationError,
+  approximateLocation,
+  approximateLocationError,
+  isLoadingApproximateLocation,
+  style,
+}: {
+  exactLocation: Coordinate | null;
+  exactLocationError: string | null;
+  approximateLocation: Coordinate | null;
+  approximateLocationError: string | null;
+  isLoadingApproximateLocation: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (exactLocation) {
+    return null;
+  }
+
+  if (approximateLocation) {
+    return (
+      <InfoBanner
+        icon={<Compass size={18} color={colors.primary} />}
+        title="Approximate location"
+        description={APPROXIMATE_WEB_LOCATION_MESSAGE}
+        color={colors.primary}
+        backgroundColor={colors.primarySoft}
+        style={style}
+      />
+    );
+  }
+
+  if (isLoadingApproximateLocation) {
+    return (
+      <InfoBanner
+        icon={<Compass size={18} color={colors.primary} />}
+        title="Finding location"
+        description={APPROXIMATE_WEB_LOCATION_LOADING_MESSAGE}
+        color={colors.primary}
+        backgroundColor={colors.primarySoft}
+        style={style}
+      />
+    );
+  }
+
+  const description = exactLocationError ?? approximateLocationError;
+  if (!description) {
+    return null;
+  }
+
+  return (
+    <InfoBanner
+      icon={<AlertTriangle size={18} color={colors.warning} />}
+      title="Location unavailable"
+      description={description}
+      color={colors.warning}
+      backgroundColor={colors.warningSoft}
+      style={style}
+    />
+  );
 }
 
 async function pickImageFromDevice() {
@@ -2359,10 +2428,13 @@ function PostActivityTab({
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [meetingPoint, setMeetingPoint] = useState<DraftMapLocation | null>(null);
   const gpsLocation = useGpsLocation();
+  const approximateWebLocation = useApproximateWebLocation();
   const galleryImages = useMemo(
     () => buildGalleryImages(viewerProfile),
     [viewerProfile],
   );
+  const resolvedMeetingLocation =
+    gpsLocation.currentLocation ?? approximateWebLocation.approximateLocation;
   const dateError =
     dateTouched || submitAttempted ? getEventDateError(date) : null;
   const meetingDraftPin = meetingPoint
@@ -2436,12 +2508,16 @@ function PostActivityTab({
 
   const handleUseCurrentMeetingPoint = async () => {
     const nextLocation =
-      gpsLocation.currentLocation ?? (await gpsLocation.requestCurrentLocation());
+      resolvedMeetingLocation ?? (await gpsLocation.requestCurrentLocation());
 
     if (!nextLocation) {
+      const reason =
+        gpsLocation.locationError ??
+        approximateWebLocation.approximateLocationError ??
+        'Allow location access and make sure GPS is enabled to use your current position.';
       showAppNotice(
         'Location unavailable',
-        'Allow location access and make sure GPS is enabled to use your current position.',
+        reason,
       );
       return;
     }
@@ -2781,15 +2857,29 @@ function PostActivityTab({
           label="Use Current Location"
           variant="outline"
           fullWidth
+          disabled={
+            approximateWebLocation.isLoadingApproximateLocation &&
+            !resolvedMeetingLocation
+          }
           onPress={() => void handleUseCurrentMeetingPoint()}
+        />
+        <DiscoveryLocationBanner
+          exactLocation={gpsLocation.currentLocation}
+          exactLocationError={gpsLocation.locationError}
+          approximateLocation={approximateWebLocation.approximateLocation}
+          approximateLocationError={approximateWebLocation.approximateLocationError}
+          isLoadingApproximateLocation={
+            approximateWebLocation.isLoadingApproximateLocation
+          }
+          style={{ marginTop: spacing.sm }}
         />
         <AppMap
           style={styles.mapPickerCanvas}
           markers={[]}
           draftPin={meetingDraftPin}
           onMapPress={handleEventMapPress}
-          userLocation={gpsLocation.currentLocation}
-          showsUserLocation={true}
+          userLocation={resolvedMeetingLocation}
+          showsUserLocation={Boolean(resolvedMeetingLocation)}
         />
         <Text style={styles.mapPickerHelperText}>
           {meetingPoint
@@ -3082,6 +3172,7 @@ export function PetFriendlyMap({
     null,
   );
   const gpsLocation = useGpsLocation();
+  const approximateWebLocation = useApproximateWebLocation();
 
   useEffect(() => {
     let isActive = true;
@@ -3147,6 +3238,8 @@ export function PetFriendlyMap({
         : null,
     [draftCoordinates],
   );
+  const resolvedUserLocation =
+    gpsLocation.currentLocation ?? approximateWebLocation.approximateLocation;
 
   const resetLocationDraft = () => {
     setPlaceType(undefined);
@@ -3208,12 +3301,16 @@ export function PetFriendlyMap({
 
   const handleUseCurrentDraftLocation = async () => {
     const nextLocation =
-      gpsLocation.currentLocation ?? (await gpsLocation.requestCurrentLocation());
+      resolvedUserLocation ?? (await gpsLocation.requestCurrentLocation());
 
     if (!nextLocation) {
+      const reason =
+        gpsLocation.locationError ??
+        approximateWebLocation.approximateLocationError ??
+        'Allow location access and make sure GPS is enabled to use your current position.';
       showAppNotice(
         'Location unavailable',
-        'Allow location access and make sure GPS is enabled to use your current position.',
+        reason,
       );
       return;
     }
@@ -3318,8 +3415,17 @@ export function PetFriendlyMap({
           markers={mapViewMarkers}
           draftPin={draftPin}
           onMarkerPress={handleMapMarkerPress}
-          userLocation={gpsLocation.currentLocation}
-          showsUserLocation={true}
+          userLocation={resolvedUserLocation}
+          showsUserLocation={Boolean(resolvedUserLocation)}
+        />
+        <DiscoveryLocationBanner
+          exactLocation={gpsLocation.currentLocation}
+          exactLocationError={gpsLocation.locationError}
+          approximateLocation={approximateWebLocation.approximateLocation}
+          approximateLocationError={approximateWebLocation.approximateLocationError}
+          isLoadingApproximateLocation={
+            approximateWebLocation.isLoadingApproximateLocation
+          }
         />
 
         <View style={styles.locationsSection}>
@@ -3543,15 +3649,29 @@ export function PetFriendlyMap({
           label="Use Current Location"
           variant="outline"
           fullWidth
+          disabled={
+            approximateWebLocation.isLoadingApproximateLocation &&
+            !resolvedUserLocation
+          }
           onPress={() => void handleUseCurrentDraftLocation()}
+        />
+        <DiscoveryLocationBanner
+          exactLocation={gpsLocation.currentLocation}
+          exactLocationError={gpsLocation.locationError}
+          approximateLocation={approximateWebLocation.approximateLocation}
+          approximateLocationError={approximateWebLocation.approximateLocationError}
+          isLoadingApproximateLocation={
+            approximateWebLocation.isLoadingApproximateLocation
+          }
+          style={{ marginTop: spacing.sm }}
         />
         <AppMap
           style={styles.mapPickerCanvas}
           markers={mapViewMarkers}
           draftPin={draftPin}
           onMapPress={handleDraftMapPress}
-          userLocation={gpsLocation.currentLocation}
-          showsUserLocation={true}
+          userLocation={resolvedUserLocation}
+          showsUserLocation={Boolean(resolvedUserLocation)}
         />
         <Text style={styles.mapPickerHelperText}>
           {draftCoordinates

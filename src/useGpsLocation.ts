@@ -4,6 +4,7 @@ import {
   getCurrentDeviceLocation,
   getForegroundLocationPermissionState,
   isReliableLocationPoint,
+  getWebLocationRestrictionMessage,
   requestForegroundLocationPermission,
   type LocationPermissionState,
   type LocationWatcher,
@@ -24,6 +25,7 @@ export function useGpsLocation() {
   const [locationError, setLocationError] = useState<string | null>(null);
   const watcherRef = useRef<LocationWatcher | null>(null);
   const latestLocationRef = useRef<Coordinate | null>(null);
+  const webLocationRestrictionMessage = getWebLocationRestrictionMessage();
 
   const applyLocation = useCallback((coordinate: Coordinate) => {
     latestLocationRef.current = coordinate;
@@ -41,6 +43,12 @@ export function useGpsLocation() {
     setLocationError(null);
 
     try {
+      if (webLocationRestrictionMessage) {
+        setPermissionState('denied');
+        setLocationError(webLocationRestrictionMessage);
+        return null;
+      }
+
       const nextPermissionState = promptForPermission
         ? await requestForegroundLocationPermission()
         : await getForegroundLocationPermissionState();
@@ -67,7 +75,7 @@ export function useGpsLocation() {
     } finally {
       setIsLocating(false);
     }
-  }, [applyLocation]);
+  }, [applyLocation, webLocationRestrictionMessage]);
 
   const requestCurrentLocation = useCallback(async () => {
     return loadCurrentLocation(true);
@@ -119,6 +127,16 @@ export function useGpsLocation() {
     let isActive = true;
 
     void (async () => {
+      if (webLocationRestrictionMessage) {
+        if (!isActive) {
+          return;
+        }
+
+        setPermissionState('denied');
+        setLocationError(webLocationRestrictionMessage);
+        return;
+      }
+
       const nextPermissionState = await getForegroundLocationPermissionState();
       if (!isActive) {
         return;
@@ -141,7 +159,7 @@ export function useGpsLocation() {
       isActive = false;
       stopWatching();
     };
-  }, [applyLocation, stopWatching]);
+  }, [applyLocation, stopWatching, webLocationRestrictionMessage]);
 
   return {
     permissionState,

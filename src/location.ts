@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
-import { Coordinate } from './types';
+import { Coordinate, DistanceUnit } from './types';
 import { getGoogleMapsApiKey, loadGoogleMaps } from './googleMaps';
 
 export type LocationPermissionState = 'unknown' | 'granted' | 'denied';
@@ -17,6 +17,96 @@ export const DEFAULT_COORDINATE: Coordinate = {
 const EARTH_RADIUS_METERS = 6371000;
 const MAX_ACCEPTABLE_ACCURACY_METERS = 65;
 const MAX_ACCEPTABLE_JUMP_METERS = 250;
+const DISTANCE_UNIT_METERS: Record<DistanceUnit, number> = {
+  mi: 1609.344,
+  km: 1000,
+  m: 1,
+};
+
+export const DISTANCE_UNIT_OPTIONS: Array<{
+  value: DistanceUnit;
+  label: string;
+}> = [
+  { value: 'mi', label: 'mi' },
+  { value: 'km', label: 'km' },
+  { value: 'm', label: 'm' },
+];
+
+export function getWebLocationRestrictionMessage(): string | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return null;
+  }
+
+  if (window.isSecureContext) {
+    return null;
+  }
+
+  return 'Live GPS on web requires HTTPS. This deployment is being served over HTTP, so the browser blocks your location.';
+}
+
+const IP_GEOLOCATION_ENDPOINT = 'https://ipapi.co/json/';
+
+export async function getApproximateWebLocationFromIp(): Promise<Coordinate | null> {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return null;
+  }
+
+  if (window.isSecureContext) {
+    return null;
+  }
+
+  const abortController =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    abortController != null
+      ? setTimeout(() => abortController.abort(), 4000)
+      : null;
+
+  try {
+    const response = await fetch(IP_GEOLOCATION_ENDPOINT, {
+      signal: abortController?.signal,
+      headers: {
+        Accept: 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = (await response.json()) as {
+      latitude?: number | string;
+      longitude?: number | string;
+    };
+
+    const latitude =
+      typeof data.latitude === 'number'
+        ? data.latitude
+        : Number(data.latitude);
+    const longitude =
+      typeof data.longitude === 'number'
+        ? data.longitude
+        : Number(data.longitude);
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      return null;
+    }
+
+    return {
+      latitude,
+      longitude,
+      accuracy: 25000,
+      timestamp: Date.now(),
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timeoutId != null) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
 function extractTextValue(value: unknown) {
   if (typeof value === 'string') {
     return value.trim();
@@ -257,16 +347,57 @@ export function calculateRouteDistanceMeters(points: Coordinate[]): number {
 }
 
 export function metersToMiles(meters: number): number {
-  return meters / 1609.344;
+  return metersToDistance(meters, 'mi');
 }
 
-export function formatDistanceFromMeters(meters: number): string {
-  const miles = metersToMiles(meters);
-  if (miles < 0.1) {
-    return '<0.1 mi';
+export function metersToDistance(
+  meters: number,
+  unit: DistanceUnit = 'mi',
+): number {
+  return meters / DISTANCE_UNIT_METERS[unit];
+}
+
+export function formatDistanceFromMeters(
+  meters: number,
+  unit: DistanceUnit = 'mi',
+): string {
+  if (unit === 'm') {
+    return `${Math.round(meters).toLocaleString()} m`;
   }
 
-  return `${miles.toFixed(miles < 10 ? 1 : 0)} mi`;
+  const value = metersToDistance(meters, unit);
+  if (value < 0.1) {
+    return `<0.1 ${unit}`;
+  }
+
+  return `${value.toFixed(value < 10 ? 1 : 0)} ${unit}`;
+}
+
+export function formatPaceFromMeters(
+  totalDurationSeconds: number,
+  distanceMeters: number,
+  unit: DistanceUnit = 'mi',
+): string {
+  if (!(totalDurationSeconds > 0) || !(distanceMeters > 0)) {
+    return unit === 'm' ? '0 m/min' : `0:00 / ${unit}`;
+  }
+
+  if (unit === 'm') {
+    const metersPerMinute = distanceMeters / (totalDurationSeconds / 60);
+    return `${Math.round(metersPerMinute).toLocaleString()} m/min`;
+  }
+
+  const distanceInUnit = metersToDistance(distanceMeters, unit);
+  if (!(distanceInUnit > 0)) {
+    return `0:00 / ${unit}`;
+  }
+
+  const secondsPerUnit = totalDurationSeconds / distanceInUnit;
+  const minutes = Math.floor(secondsPerUnit / 60);
+  const seconds = Math.round(secondsPerUnit % 60);
+  const normalizedSeconds = seconds === 60 ? 0 : seconds;
+  const normalizedMinutes = seconds === 60 ? minutes + 1 : minutes;
+  return `${normalizedMinutes}:${normalizedSeconds.toString().padStart(2, '0')} / ${unit}`;
 }
 
 export function formatCoordinateLabel(coordinate: Coordinate): string {

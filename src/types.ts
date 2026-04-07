@@ -1,5 +1,6 @@
 export type BottomTab = 'home' | 'find' | 'chat' | 'map' | 'profile';
 export type AppTab = BottomTab | 'search' | 'notifications';
+export type DistanceUnit = 'mi' | 'km' | 'm';
 
 export interface Coordinate {
   latitude: number;

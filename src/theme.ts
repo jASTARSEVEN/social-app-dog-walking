@@ -57,8 +57,8 @@ export const radius = {
 
 export const layout = {
   frameMaxWidth: 430,
-  bottomNavHeight: 82,
-  contentBottomInset: 120,
+  bottomNavHeight: 68,
+  contentBottomInset: 100,
 };
 
 export const shadows = {
