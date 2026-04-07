@@ -53,6 +53,7 @@ import {
 export function EnhancedProfile({
   profile,
   posts,
+  savedPosts = [],
   isLoadingPosts = false,
   isOwnProfile = true,
   onEditProfile,
@@ -62,6 +63,7 @@ export function EnhancedProfile({
 }: {
   profile: UserProfile;
   posts: Post[];
+  savedPosts?: Post[];
   isLoadingPosts?: boolean;
   isOwnProfile?: boolean;
   onEditProfile?: () => void;
@@ -266,7 +268,7 @@ export function EnhancedProfile({
               },
               {
                 value: 'saved',
-                label: 'Saved',
+                label: 'Wishlist',
                 icon: <Bookmark size={16} color={activeTab === 'saved' ? colors.primary : colors.textMuted} />,
               },
             ]}
@@ -281,10 +283,12 @@ export function EnhancedProfile({
               onDeletePost={onDeletePost}
             />
           ) : (
-            <View style={styles.emptyState}>
-              <Bookmark size={42} color={colors.gray300} />
-              <Text style={styles.emptyStateText}>No saved posts yet</Text>
-            </View>
+            <ProfileGrid
+              posts={savedPosts}
+              isLoading={isLoadingPosts}
+              emptyMessage="No wishlist items yet"
+              emptyIcon={<Bookmark size={42} color={colors.gray300} />}
+            />
           )}
         </View>
       </ScreenScrollView>
@@ -1207,12 +1211,14 @@ export function ProfileGrid({
   posts,
   isLoading = false,
   emptyMessage = 'No posts yet',
+  emptyIcon,
   canDeletePosts = false,
   onDeletePost,
 }: {
   posts: Post[];
   isLoading?: boolean;
   emptyMessage?: string;
+  emptyIcon?: React.ReactNode;
   canDeletePosts?: boolean;
   onDeletePost?: (post: Post) => Promise<boolean> | boolean;
 }) {
@@ -1258,7 +1264,7 @@ export function ProfileGrid({
   if (!posts.length) {
     return (
       <View style={styles.emptyState}>
-        <Grid3x3 size={42} color={colors.gray300} />
+        {emptyIcon ?? <Grid3x3 size={42} color={colors.gray300} />}
         <Text style={styles.emptyStateText}>{emptyMessage}</Text>
       </View>
     );

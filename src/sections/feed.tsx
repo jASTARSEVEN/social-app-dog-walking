@@ -117,6 +117,7 @@ export function HomeFeed({
   onOpenSearch,
   onOpenNotifications,
   onDeletePost,
+  onBookmarkChange,
 }: {
   posts: Post[];
   isLoading?: boolean;
@@ -129,6 +130,7 @@ export function HomeFeed({
   onOpenSearch: () => void;
   onOpenNotifications: () => void;
   onDeletePost?: (post: Post) => Promise<boolean> | boolean;
+  onBookmarkChange?: (postId: string, bookmarked: boolean) => void;
 }) {
   const collapseProgress = useRef(new Animated.Value(0)).current;
   const floatingWalkingVisibleRef = useRef(false);
@@ -278,6 +280,7 @@ export function HomeFeed({
                 viewerUsername={viewerUsername}
                 onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
                 onDeletePost={onDeletePost}
+                onBookmarkChange={onBookmarkChange}
                 onReportPostAuthor={(username) => {
                   setBlockedUsernames((current) =>
                     Array.from(new Set([...current, username])),
@@ -372,6 +375,7 @@ function PostCard({
   onAvatarPress,
   onDeletePost,
   onReportPostAuthor,
+  onBookmarkChange,
 }: {
   post: Post;
   viewerAuthUserId?: string | null;
@@ -379,6 +383,7 @@ function PostCard({
   onAvatarPress: () => void;
   onDeletePost?: (post: Post) => Promise<boolean> | boolean;
   onReportPostAuthor?: (username: string) => void;
+  onBookmarkChange?: (postId: string, bookmarked: boolean) => void;
 }) {
   const [liked, setLiked] = useState(false);
   const [bookmarked, setBookmarked] = useState(() => post.bookmark === true);
@@ -397,6 +402,10 @@ function PostCard({
 
   const isOwnPost = isViewerPostAuthor(post, viewerAuthUserId, viewerUsername);
   const postImageUri = post.image.trim();
+
+  useEffect(() => {
+    setBookmarked(post.bookmark === true);
+  }, [post.bookmark]);
 
   const viewerHasCommented =
     Boolean(viewerAuthUserId) &&
@@ -442,11 +451,13 @@ function PostCard({
     const previous = bookmarked;
 
     setBookmarked(next);
+    onBookmarkChange?.(post.id, next);
 
     void (async () => {
       const result = await setPostBookmarkInSupabase(post.id, next, viewerAuthUserId);
       if (!result.ok) {
         setBookmarked(previous);
+        onBookmarkChange?.(post.id, previous);
         showAppNotice('Could not update bookmark', result.message);
       }
     })();

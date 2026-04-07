@@ -598,6 +598,24 @@ export default function PawchioApp() {
     [feedPosts, supabaseAuthUserId, userProfile.username],
   );
 
+  const bookmarkedFeedPosts = useMemo(
+    () =>
+      feedPosts.filter(
+        (post) =>
+          post.bookmark === true &&
+          !isPostOwnedByCurrentUser(post, supabaseAuthUserId, userProfile.username),
+      ),
+    [feedPosts, supabaseAuthUserId, userProfile.username],
+  );
+
+  const handleBookmarkChange = useCallback((postId: string, bookmarked: boolean) => {
+    setFeedPosts((current) =>
+      current.map((post) =>
+        post.id === postId ? { ...post, bookmark: bookmarked } : post,
+      ),
+    );
+  }, []);
+
   const renderAppContent = () => {
     if (showWalkingTracker) {
       return (
@@ -649,6 +667,7 @@ export default function PawchioApp() {
             onOpenSearch={() => setActiveTab('search')}
             onOpenNotifications={() => setActiveTab('notifications')}
             onDeletePost={handleDeletePost}
+            onBookmarkChange={handleBookmarkChange}
           />
         );
       case 'find':
@@ -700,6 +719,7 @@ export default function PawchioApp() {
           <EnhancedProfile
             profile={userProfile}
             posts={ownFeedPosts}
+            savedPosts={bookmarkedFeedPosts}
             isLoadingPosts={feedPostsLoading}
             isOwnProfile
             onEditProfile={() => setShowEditProfile(true)}

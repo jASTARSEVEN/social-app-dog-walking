@@ -2788,6 +2788,7 @@ function PostActivityTab({
           markers={[]}
           draftPin={meetingDraftPin}
           onMapPress={handleEventMapPress}
+          userLocation={gpsLocation.currentLocation}
           showsUserLocation={true}
         />
         <Text style={styles.mapPickerHelperText}>
@@ -3317,6 +3318,7 @@ export function PetFriendlyMap({
           markers={mapViewMarkers}
           draftPin={draftPin}
           onMarkerPress={handleMapMarkerPress}
+          userLocation={gpsLocation.currentLocation}
           showsUserLocation={true}
         />
 
@@ -3548,6 +3550,7 @@ export function PetFriendlyMap({
           markers={mapViewMarkers}
           draftPin={draftPin}
           onMapPress={handleDraftMapPress}
+          userLocation={gpsLocation.currentLocation}
           showsUserLocation={true}
         />
         <Text style={styles.mapPickerHelperText}>
