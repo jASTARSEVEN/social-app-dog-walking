@@ -326,6 +326,7 @@ async function fetchCustomMapMarkersFromSupabase(
     .from('custom_map_markers')
     .select(
       `
+      user_id,
       client_id,
       marker_type,
       name,
@@ -425,16 +426,24 @@ async function deleteCustomMapMarkerFromSupabase(
     return { ok: false, message: 'You need to be signed in to delete a place.' };
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('custom_map_markers')
     .delete()
     .eq('user_id', userId)
-    .eq('client_id', markerId);
+    .eq('client_id', markerId)
+    .select('client_id');
 
   if (error) {
     return {
       ok: false,
       message: error.message ?? 'Could not delete the location from Supabase.',
+    };
+  }
+
+  if (!data?.length) {
+    return {
+      ok: false,
+      message: 'You can only remove places you added.',
     };
   }
 

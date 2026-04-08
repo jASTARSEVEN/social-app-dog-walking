@@ -25,13 +25,14 @@ import {
 import { DEFAULT_AVATAR_URI } from '../defaults';
 import { publicUserRowToProfile, type PublicUserRow } from '../lib/authProfile';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { colors, radius, shadows, spacing, typography } from '../theme';
+import { colors, gradients, radius, shadows, spacing, typography } from '../theme';
 import { UserProfile } from '../types';
 import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
 import { loadWalkHistory } from '../localPersistence';
 
 const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.png');
 const SPLASH_HERO_BG = require('../assets/pawchio-splash-hero-bg.png');
+const WALKING_STREAK_COLLAGE_BG = require('../assets/splash-collage-walking-streak-buddies.png');
 const STREAK_CARD_BG = require('../assets/pawchio-streak-card-bg.png');
 
 type AuthError = string | null;
@@ -39,21 +40,23 @@ type AuthError = string | null;
 export function LaunchSplashScreen() {
   return (
     <View style={styles.launchScreen}>
-      <View style={styles.launchCenter}>
-        <View style={styles.launchIconWrap}>
-          <Image
-            source={BRAND_LOGO_IMAGE}
-            resizeMode="contain"
-            style={styles.launchLogoImage}
+      <LinearGradient colors={gradients.appShell} style={styles.launchGradientFill}>
+        <View style={styles.launchCenter}>
+          <View style={styles.launchIconWrap}>
+            <Image
+              source={BRAND_LOGO_IMAGE}
+              resizeMode="contain"
+              style={styles.launchLogoImage}
+            />
+          </View>
+          <Text style={styles.launchSubtitle}>Loading buddies</Text>
+          <ActivityIndicator
+            style={styles.launchSpinner}
+            size="small"
+            color={colors.primary}
           />
         </View>
-        <Text style={styles.launchSubtitle}>Loading buddies</Text>
-        <ActivityIndicator
-          style={styles.launchSpinner}
-          size="small"
-          color={colors.primary}
-        />
-      </View>
+      </LinearGradient>
     </View>
   );
 }
@@ -182,36 +185,34 @@ export function SplashScreen({
 
           <View style={styles.collageSecondaryRow}>
             <View style={[styles.collageInfoCard, styles.collageInfoCardImageWrap]}>
-              <ImageBackground
-                source={SPLASH_HERO_BG}
-                style={StyleSheet.absoluteFill}
-                imageStyle={styles.collageStreakImage}
+              <Image
+                source={WALKING_STREAK_COLLAGE_BG}
+                style={styles.collageStreakBgImage}
                 resizeMode="cover"
-              >
-                <LinearGradient
-                  colors={[
-                    'rgba(10, 18, 38, 0.34)',
-                    'rgba(52, 87, 213, 0.22)',
-                    'rgba(10, 18, 38, 0.62)',
-                  ]}
-                  style={StyleSheet.absoluteFill}
-                />
-                <View style={styles.collageInfoInner}>
-                  <View style={styles.collageInfoBadge}>
-                    <Footprints size={14} color={colors.white} />
-                    <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
-                  </View>
-                  <View style={styles.collageInfoMetricRow}>
-                    <Text style={styles.collageInfoTitle}>
-                      {displayedWeeklyDistanceKm.toFixed(1)}
-                    </Text>
-                    <Text style={styles.collageInfoUnit}>km</Text>
-                  </View>
-                  <Text style={styles.collageInfoSubtitle}>
-                    This week with your walking streak alive.
-                  </Text>
+              />
+              <LinearGradient
+                colors={[
+                  'rgba(10, 18, 38, 0.34)',
+                  'rgba(52, 87, 213, 0.22)',
+                  'rgba(10, 18, 38, 0.62)',
+                ]}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.collageInfoInner}>
+                <View style={styles.collageInfoBadge}>
+                  <Footprints size={14} color={colors.white} />
+                  <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
                 </View>
-              </ImageBackground>
+                <View style={styles.collageInfoMetricRow}>
+                  <Text style={styles.collageInfoTitle}>
+                    {displayedWeeklyDistanceKm.toFixed(1)}
+                  </Text>
+                  <Text style={styles.collageInfoUnit}>km</Text>
+                </View>
+                <Text style={styles.collageInfoSubtitle}>
+                  This week with your walking streak alive.
+                </Text>
+              </View>
             </View>
 
             <Card style={styles.collageMiniCard}>
@@ -762,6 +763,10 @@ const styles = StyleSheet.create({
   launchScreen: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  launchGradientFill: {
+    flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxl,
@@ -936,8 +941,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     padding: 0,
     backgroundColor: colors.gray200,
+    position: 'relative',
   },
-  collageStreakImage: {
+  collageStreakBgImage: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
     borderRadius: radius.xl,
   },
   collageInfoInner: {

@@ -119,7 +119,6 @@ import {
 } from '../ui';
 
 const EVENT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MAX_ADD_PLACE_RADIUS_METERS = 20000;
 
 function getStartOfLocalDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -3385,36 +3384,17 @@ export function PetFriendlyMap({
       return;
     }
 
-    const userAnchorLocation =
-      resolvedUserLocation ?? (await gpsLocation.requestCurrentLocation());
-
-    if (!userAnchorLocation) {
-      const reason =
-        gpsLocation.locationError ??
-        approximateWebLocation.approximateLocationError ??
-        'Allow location access so we can validate the place range around you.';
-      showAppNotice('Location unavailable', reason);
-      return;
-    }
-
     const candidateLocation: Coordinate = {
       latitude: draftCoordinates.lat,
       longitude: draftCoordinates.lng,
     };
-    const distanceFromUserMeters = distanceBetweenMeters(
-      userAnchorLocation,
-      candidateLocation,
-    );
-    if (distanceFromUserMeters > MAX_ADD_PLACE_RADIUS_METERS) {
-      showAppNotice(
-        'Out of range',
-        `You can only add places within ${formatDistanceFromMeters(
-          MAX_ADD_PLACE_RADIUS_METERS,
-          'km',
-        )} of your current location.`,
-      );
-      return;
-    }
+    const distanceLabel =
+      resolvedUserLocation != null
+        ? formatDistanceFromMeters(
+            distanceBetweenMeters(resolvedUserLocation, candidateLocation),
+            'km',
+          )
+        : 'Community';
 
     const nextMarker: MapMarker = {
       id: `marker-${Date.now()}`,
@@ -3424,12 +3404,13 @@ export function PetFriendlyMap({
       lng: draftCoordinates.lng,
       rating: placeType === 'warning' ? 0 : 5,
       reviews: 1,
-      distance: formatDistanceFromMeters(distanceFromUserMeters, 'km'),
+      distance: distanceLabel,
       description: description.trim(),
       facilities: facilities
         .split(',')
         .map((item) => item.trim())
         .filter(Boolean),
+      createdByUserId: authUserId?.trim() || null,
     };
 
     setMarkerItems((current) => [nextMarker, ...current]);
@@ -3463,8 +3444,26 @@ export function PetFriendlyMap({
     });
   };
 
+  const canDeleteMapMarker = (marker: MapMarker) => {
+    if (!isSupabaseConfigured) {
+      return true;
+    }
+    const self = authUserId?.trim();
+    const owner = marker.createdByUserId?.trim();
+    return Boolean(self && owner && owner === self);
+  };
+
   const handleDeleteLocation = async (marker: MapMarker) => {
+    if (!canDeleteMapMarker(marker)) {
+      showAppNotice(
+        'Cannot remove this place',
+        'You can only remove pet-friendly pins you added yourself.',
+      );
+      return;
+    }
+
     const previousMarkers = markerItems;
+    const previousSelected = selectedMarker;
 
     setMarkerItems((current) =>
       current.filter((currentMarker) => currentMarker.id !== marker.id),
@@ -3474,6 +3473,7 @@ export function PetFriendlyMap({
     const result = await removeCustomMapMarker(marker.id, authUserId);
     if (!result.ok) {
       setMarkerItems(previousMarkers);
+      setSelectedMarker(previousSelected);
       showAppNotice('Could not delete location', result.message);
       return;
     }
@@ -3543,27 +3543,24 @@ export function PetFriendlyMap({
             <View style={styles.cardStack}>
               {filteredMarkers.map((marker) => (
                 <Card key={marker.id} style={styles.locationCard}>
-                  <AppButton
-                    variant="ghost"
-                    size="icon"
-                    icon={<Trash2 size={16} color={colors.danger} />}
-                    style={styles.locationDeleteButton}
-                    onPress={() => handleDeleteLocation(marker)}
-                  />
-                  <Pressable onPress={() => setSelectedMarker(marker)} style={styles.locationCardInner}>
-                    <View
-                      style={[
-                        styles.locationIconWrap,
-                        { backgroundColor: getMarkerColor(marker.type) },
-                      ]}
+                  <View style={styles.locationCardRow}>
+                    <Pressable
+                      onPress={() => setSelectedMarker(marker)}
+                      style={styles.locationCardPressable}
                     >
-                      {renderMarkerIcon(marker.type, colors.white)}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.locationCardHeader}>
-                        <Text style={styles.locationName}>{marker.name}</Text>
-                        <Badge label={marker.distance} variant="outline" />
-                      </View>
+                      <View style={styles.locationCardInner}>
+                        <View
+                          style={[
+                            styles.locationIconWrap,
+                            { backgroundColor: getMarkerColor(marker.type) },
+                          ]}
+                        >
+                          {renderMarkerIcon(marker.type, colors.white)}
+                        </View>
+                        <View style={styles.locationCardBody}>
+                          <View style={styles.locationCardHeader}>
+                            <Text style={styles.locationName}>{marker.name}</Text>
+                          </View>
 
                       {marker.type !== 'warning' ? (
                         <View style={styles.locationRatingRow}>
@@ -3591,8 +3588,18 @@ export function PetFriendlyMap({
                       {marker.type === 'warning' ? (
                         <Badge label="⚠️ Caution Required" variant="danger" style={{ marginTop: spacing.sm }} />
                       ) : null}
-                    </View>
-                  </Pressable>
+                        </View>
+                      </View>
+                    </Pressable>
+                    {canDeleteMapMarker(marker) ? (
+                      <AppButton
+                        variant="ghost"
+                        size="icon"
+                        icon={<Trash2 size={16} color={colors.danger} />}
+                        onPress={() => handleDeleteLocation(marker)}
+                      />
+                    ) : null}
+                  </View>
                 </Card>
               ))}
             </View>
@@ -3693,7 +3700,6 @@ export function PetFriendlyMap({
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.modalDialogTitle}>{selectedMarker.name}</Text>
-                <Text style={styles.modalDialogSubtitle}>{selectedMarker.distance} away</Text>
               </View>
             </View>
 
@@ -4808,17 +4814,23 @@ const styles = StyleSheet.create({
   },
   locationCard: {
     padding: spacing.lg,
-    position: 'relative',
   },
-  locationDeleteButton: {
-    position: 'absolute',
-    top: spacing.sm,
-    right: spacing.sm,
-    zIndex: 2,
+  locationCardRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  locationCardPressable: {
+    flex: 1,
+    minWidth: 0,
   },
   locationCardInner: {
     flexDirection: 'row',
     gap: spacing.md,
+  },
+  locationCardBody: {
+    flex: 1,
+    minWidth: 0,
   },
   locationIconWrap: {
     width: 48,
