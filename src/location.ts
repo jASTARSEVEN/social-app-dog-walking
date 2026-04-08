@@ -392,8 +392,12 @@ export function formatDistanceFromMeters(
   }
 
   const value = metersToDistance(meters, unit);
+  if (value < 0.01) {
+    return `0 ${unit}`;
+  }
+
   if (value < 0.1) {
-    return `<0.1 ${unit}`;
+    return `${value.toFixed(2)} ${unit}`;
   }
 
   return `${value.toFixed(value < 10 ? 1 : 0)} ${unit}`;
