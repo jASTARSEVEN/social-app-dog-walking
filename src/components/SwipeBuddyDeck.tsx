@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Dog, Heart, MapPin, X } from 'lucide-react-native';
 import { BuddyPost } from '../types';
-import { colors, radius, spacing, typography } from '../theme';
+import { colors, radius, shadows, spacing, typography } from '../theme';
 import { AppButton, Avatar, Badge } from '../ui';
 
 const SWIPE_THRESHOLD = 100;
@@ -220,6 +220,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginBottom: spacing.sm,
     textAlign: 'center',
+    paddingHorizontal: spacing.md,
   },
   cardShell: {
     minHeight: 320,
@@ -231,13 +232,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 3,
+    borderColor: colors.cardBorder,
+    padding: spacing.lg,
+    ...shadows.elevated,
   },
   labelsRow: {
     position: 'absolute',
@@ -292,8 +289,9 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   splitDivider: {
-    width: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
+    width: 2,
+    borderRadius: 1,
+    backgroundColor: colors.primarySoft,
   },
   splitRight: {
     flex: 1,

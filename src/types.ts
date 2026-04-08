@@ -149,6 +149,8 @@ export interface MapMarker {
   distance: string;
   description: string;
   facilities: string[];
+  /** Supabase auth user id of who added the pin (for delete permission). */
+  createdByUserId?: string | null;
 }
 
 export interface WalkHistoryEntry {

@@ -5,12 +5,23 @@ export const colors = {
   primaryDark: '#2A47B0',
   primarySoft: 'rgba(52, 87, 213, 0.12)',
   primaryBorder: 'rgba(52, 87, 213, 0.2)',
+  /** Warm coral accent — community, matches, “heart” moments */
+  accentWarm: '#E07A5F',
+  accentWarmSoft: 'rgba(224, 122, 95, 0.14)',
+  /** Rewards / streaks / points */
+  accentAmber: '#F59E0B',
+  accentAmberSoft: 'rgba(245, 158, 11, 0.16)',
   secondary: '#F2F5FF',
-  background: '#F6F8FD',
+  /** Slightly warmer canvas — less clinical, more “home with pets” */
+  background: '#FAFAF8',
   backgroundAlt: '#EEF3FF',
+  /** Cream tint for hero sections & nav */
+  cream: '#FFFBF7',
   surface: '#FFFFFF',
   surfaceMuted: '#F8FAFC',
-  border: '#E5EAF3',
+  border: '#E8E4DF',
+  /** Cards: subtle blue-warm blend */
+  cardBorder: 'rgba(52, 87, 213, 0.11)',
   borderStrong: '#D6DCE8',
   text: '#0F172A',
   textMuted: '#6B7280',
@@ -36,6 +47,13 @@ export const colors = {
   gray700: '#374151',
   gray900: '#111827',
 };
+
+/** LinearGradient color stops — warm, joyful shell aligned with Pawchio’s purpose */
+export const gradients = {
+  appShell: ['#FFFBF7', '#EEF4FF', '#FFFFFF'] as const,
+  heroSoft: ['#FFF8F3', '#EEF3FF'] as const,
+  primaryBold: ['#3457D5', '#5B7FE8'] as const,
+} as const;
 
 export const spacing = {
   xs: 4,
@@ -65,11 +83,19 @@ export const layout = {
 
 export const shadows = {
   card: {
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.07,
+    shadowRadius: 16,
+    elevation: 4,
+  } satisfies ViewStyle,
+  /** Lifted swipe / feature cards */
+  elevated: {
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-    elevation: 5,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.1,
+    shadowRadius: 22,
+    elevation: 6,
   } satisfies ViewStyle,
   nav: {
     shadowColor: '#0F172A',

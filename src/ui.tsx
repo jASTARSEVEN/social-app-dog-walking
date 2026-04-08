@@ -34,7 +34,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { colors, layout, radius, shadows, spacing, typography } from './theme';
+import { colors, gradients, layout, radius, shadows, spacing, typography } from './theme';
 import { ChartPoint } from './types';
 import { subscribeAppNotice, type AppNoticePayload } from './noticeBus';
 
@@ -68,10 +68,7 @@ export function AppRoot({
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.root} edges={['top']}>
-        <LinearGradient
-          colors={['#F4F8FF', '#EEF4FF', '#FFFFFF']}
-          style={styles.rootGradient}
-        >
+        <LinearGradient colors={gradients.appShell} style={styles.rootGradient}>
         <View style={styles.phoneFrame}>
           {children}
           {notice ? (
@@ -193,7 +190,7 @@ export function LoadingStateCard({
 
 export function ScreenScrollView({
   children,
-  backgroundColor = colors.surface,
+  backgroundColor = colors.background,
   contentContainerStyle,
   stickyHeaderIndices,
   onScroll,
@@ -1196,6 +1193,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+    borderLeftWidth: 4,
+    borderLeftColor: colors.accentWarm,
     ...shadows.modal,
   },
   noticeTitle: {
@@ -1299,7 +1298,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.cardBorder,
     borderRadius: radius.lg,
     ...shadows.card,
   },
@@ -1389,8 +1388,8 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   chipInactive: {
-    backgroundColor: colors.white,
-    borderColor: colors.borderStrong,
+    backgroundColor: colors.cream,
+    borderColor: colors.border,
   },
   chipLabel: {
     ...typography.captionStrong,

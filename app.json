@@ -12,6 +12,7 @@
     "android": {
       "package": "com.pawchio.app",
       "predictiveBackGestureEnabled": false
-    }
+    },
+    "assetBundlePatterns": ["src/assets/**/*"]
   }
 }

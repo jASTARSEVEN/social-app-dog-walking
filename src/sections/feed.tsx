@@ -1354,7 +1354,12 @@ export function BottomNav({
                 pressed && { opacity: 0.88 },
               ]}
             >
-              <View style={styles.bottomNavIconWrap}>
+              <View
+                style={[
+                  styles.bottomNavIconWrap,
+                  active && styles.bottomNavIconWrapActive,
+                ]}
+              >
                 <Icon size={24} color={active ? colors.primary : colors.textSoft} />
                 {tab.id === 'chat' && chatUnreadCount > 0 ? (
                   <View style={styles.bottomNavBadge}>
@@ -1785,7 +1790,7 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   bottomNav: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.cream,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     ...shadows.nav,
@@ -1804,10 +1809,14 @@ const styles = StyleSheet.create({
   },
   bottomNavIconWrap: {
     position: 'relative',
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 22,
+  },
+  bottomNavIconWrapActive: {
+    backgroundColor: colors.primarySoft,
   },
   bottomNavBadge: {
     position: 'absolute',
