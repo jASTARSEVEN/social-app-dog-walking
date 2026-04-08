@@ -100,6 +100,7 @@ export default function PawchioApp() {
   const [feedPostsLoading, setFeedPostsLoading] = useState(isSupabaseConfigured);
   const feedPostsLoadedRef = useRef(false);
   const feedPostsLoadingCountRef = useRef(0);
+  const feedReloadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [chatUnreadPeerUsernames, setChatUnreadPeerUsernames] = useState<string[]>(
     [],
@@ -273,7 +274,9 @@ export default function PawchioApp() {
       }
 
       try {
-        const result = await fetchPostsFromSupabase(supabaseAuthUserId);
+        const result = await fetchPostsFromSupabase(supabaseAuthUserId, {
+          limit: 30,
+        });
         if (cancelled) return;
 
         if (result.ok) {
@@ -308,13 +311,23 @@ export default function PawchioApp() {
           table: 'posts',
         },
         () => {
-          void loadFeedPosts();
+          if (feedReloadTimeoutRef.current) {
+            clearTimeout(feedReloadTimeoutRef.current);
+          }
+          feedReloadTimeoutRef.current = setTimeout(() => {
+            feedReloadTimeoutRef.current = null;
+            void loadFeedPosts();
+          }, 500);
         },
       )
       .subscribe();
 
     return () => {
       cancelled = true;
+      if (feedReloadTimeoutRef.current) {
+        clearTimeout(feedReloadTimeoutRef.current);
+        feedReloadTimeoutRef.current = null;
+      }
       void supabase.removeChannel(channel);
     };
   }, [entryStage, supabaseAuthUserId]);

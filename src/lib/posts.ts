@@ -190,8 +190,11 @@ export type FetchPostsResult =
   | { ok: true; posts: Post[] }
   | { ok: false; message: string };
 
+const DEFAULT_FEED_LIMIT = 30;
+
 export async function fetchPostsFromSupabase(
   authUserId?: string | null,
+  options?: { limit?: number },
 ): Promise<FetchPostsResult> {
   const userId = await resolveSupabaseAuthUserId(authUserId);
 
@@ -199,23 +202,29 @@ export async function fetchPostsFromSupabase(
     return { ok: true, posts: [] };
   }
 
+  const effectiveLimit =
+    typeof options?.limit === 'number' && options.limit > 0
+      ? Math.min(options.limit, 100)
+      : DEFAULT_FEED_LIMIT;
+
   const { data, error } = await supabase
     .from('posts')
     .select(
       `
-      id,
-      user_id,
-      caption,
-      image_url,
-      pet_name,
-      likes,
-      bookmark,
-      comments,
-      created_at,
-      users ( username, avatar )
-    `,
+        id,
+        user_id,
+        caption,
+        image_url,
+        pet_name,
+        likes,
+        bookmark,
+        comments,
+        created_at,
+        users ( username, avatar )
+      `,
     )
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .limit(effectiveLimit);
 
   if (error) {
     return {
