@@ -37,6 +37,7 @@ import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import {
   adjustPostLikesInSupabase,
   appendPostCommentToSupabase,
+  fetchPostCommentsFromSupabase,
   setPostBookmarkInSupabase,
 } from '../lib/posts';
 import {
@@ -393,6 +394,7 @@ function PostCard({
   const [commentCount, setCommentCount] = useState(post.comments);
   const [showOptions, setShowOptions] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [isCommentsLoading, setIsCommentsLoading] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingPost, setIsDeletingPost] = useState(false);
@@ -400,6 +402,9 @@ function PostCard({
     post.commentList !== undefined
       ? post.commentList.map((c) => ({ ...c }))
       : [],
+  );
+  const [hasLoadedComments, setHasLoadedComments] = useState(
+    post.commentList !== undefined,
   );
 
   const isOwnPost = isViewerPostAuthor(post, viewerAuthUserId, viewerUsername);
@@ -508,6 +513,28 @@ function PostCard({
     })();
   };
 
+  const openComments = () => {
+    setShowComments(true);
+    if (hasLoadedComments || isCommentsLoading) {
+      return;
+    }
+
+    setIsCommentsLoading(true);
+    void (async () => {
+      const result = await fetchPostCommentsFromSupabase(post.id, viewerAuthUserId);
+      if (!result.ok) {
+        showAppNotice('Could not load comments', result.message);
+        setIsCommentsLoading(false);
+        return;
+      }
+
+      setCommentEntries(result.comments);
+      setCommentCount(result.comments.length);
+      setHasLoadedComments(true);
+      setIsCommentsLoading(false);
+    })();
+  };
+
   const handleSharePost = async () => {
     await shareContent({
       title: `${post.petName} on Pawchio`,
@@ -586,14 +613,8 @@ function PostCard({
               <AppButton
                 variant="ghost"
                 size="icon"
-                icon={
-                  <MessageCircle
-                    size={ACTION_ICON_SIZE}
-                    strokeWidth={ACTION_ICON_STROKE}
-                    color={colors.text}
-                  />
-                }
-                onPress={() => setShowComments(true)}
+                icon={<MessageCircle size={24} color={colors.text} />}
+                onPress={openComments}
               />
               <AppButton
                 variant="ghost"
@@ -630,7 +651,7 @@ function PostCard({
             {post.caption}
           </Text>
           {commentCount > 0 ? (
-            <Pressable onPress={() => setShowComments(true)}>
+            <Pressable onPress={openComments}>
               <Text style={styles.commentsLink}>
                 View all {commentCount} comments
               </Text>
@@ -653,6 +674,9 @@ function PostCard({
               : `Reply to ${post.username}'s moment with ${post.petName}.`}
         </Text>
         <View style={styles.commentList}>
+          {isCommentsLoading ? (
+            <Text style={styles.dialogSubtitle}>Loading comments...</Text>
+          ) : null}
           {commentEntries.map((comment) => (
             <View key={comment.id} style={styles.commentRow}>
               <Text style={styles.commentAuthor}>

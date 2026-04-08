@@ -275,7 +275,7 @@ export default function PawchioApp() {
 
       try {
         const result = await fetchPostsFromSupabase(supabaseAuthUserId, {
-          limit: 30,
+          limit: 15,
         });
         if (cancelled) return;
 
@@ -306,7 +306,7 @@ export default function PawchioApp() {
       .on(
         'postgres_changes',
         {
-          event: '*',
+          event: 'INSERT',
           schema: 'public',
           table: 'posts',
         },
@@ -317,7 +317,24 @@ export default function PawchioApp() {
           feedReloadTimeoutRef.current = setTimeout(() => {
             feedReloadTimeoutRef.current = null;
             void loadFeedPosts();
-          }, 500);
+          }, 900);
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'posts',
+        },
+        () => {
+          if (feedReloadTimeoutRef.current) {
+            clearTimeout(feedReloadTimeoutRef.current);
+          }
+          feedReloadTimeoutRef.current = setTimeout(() => {
+            feedReloadTimeoutRef.current = null;
+            void loadFeedPosts();
+          }, 900);
         },
       )
       .subscribe();

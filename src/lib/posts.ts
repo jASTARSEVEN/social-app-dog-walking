@@ -97,7 +97,6 @@ type PostRowWithAuthor = {
   pet_name: string;
   likes: number;
   bookmark: boolean | null;
-  comments: string | null;
   created_at: string;
   users: PostAuthorJoin | PostAuthorJoin[];
 };
@@ -169,7 +168,6 @@ function authorFromPostRow(row: PostRowWithAuthor): { username: string; avatar: 
 
 function mapPostRowToPost(row: PostRowWithAuthor): Post {
   const { username, avatar } = authorFromPostRow(row);
-  const { count, list } = parsePostCommentsJson(row.comments);
   return {
     id: row.id,
     username,
@@ -180,8 +178,7 @@ function mapPostRowToPost(row: PostRowWithAuthor): Post {
     caption: row.caption,
     likes: row.likes ?? 0,
     bookmark: row.bookmark === true,
-    comments: count,
-    commentList: list,
+    comments: 0,
     timestamp: formatRelativePostTime(row.created_at),
   };
 }
@@ -190,11 +187,11 @@ export type FetchPostsResult =
   | { ok: true; posts: Post[] }
   | { ok: false; message: string };
 
-const DEFAULT_FEED_LIMIT = 30;
+const DEFAULT_FEED_LIMIT = 15;
 
 export async function fetchPostsFromSupabase(
   authUserId?: string | null,
-  options?: { limit?: number },
+  options?: { limit?: number; cursorCreatedAt?: string },
 ): Promise<FetchPostsResult> {
   const userId = await resolveSupabaseAuthUserId(authUserId);
 
@@ -207,7 +204,7 @@ export async function fetchPostsFromSupabase(
       ? Math.min(options.limit, 100)
       : DEFAULT_FEED_LIMIT;
 
-  const { data, error } = await supabase
+  let query = supabase
     .from('posts')
     .select(
       `
@@ -218,13 +215,19 @@ export async function fetchPostsFromSupabase(
         pet_name,
         likes,
         bookmark,
-        comments,
         created_at,
         users ( username, avatar )
       `,
     )
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(effectiveLimit);
+
+  if (options?.cursorCreatedAt) {
+    query = query.lt('created_at', options.cursorCreatedAt);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     return {
@@ -235,6 +238,42 @@ export async function fetchPostsFromSupabase(
 
   const rows = (data ?? []) as PostRowWithAuthor[];
   return { ok: true, posts: rows.map(mapPostRowToPost) };
+}
+
+export type FetchPostCommentsResult =
+  | { ok: true; comments: PostCommentItem[] }
+  | { ok: false; message: string };
+
+export async function fetchPostCommentsFromSupabase(
+  postId: string,
+  authUserId?: string | null,
+): Promise<FetchPostCommentsResult> {
+  if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
+    return { ok: true, comments: [] };
+  }
+
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+
+  if (!userId) {
+    return { ok: true, comments: [] };
+  }
+
+  const { data, error } = await supabase
+    .from('posts')
+    .select('comments')
+    .eq('id', postId)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not load comments.',
+    };
+  }
+
+  const raw = (data as { comments?: string | null } | null)?.comments ?? null;
+  return { ok: true, comments: parsePostCommentsJson(raw).list };
 }
 
 export type AdjustPostLikesResult =
