@@ -13,31 +13,21 @@ const httpsDir = path.join(projectRoot, '.web-https');
 const httpsCertPath = path.join(httpsDir, 'localhost.pem');
 const httpsKeyPath = path.join(httpsDir, 'localhost-key.pem');
 
-function waitForFreePort(preferredPort) {
+function assertPortAvailable(port, label) {
   return new Promise((resolve, reject) => {
-    const port = preferredPort > 0 ? preferredPort : 0;
     const server = net.createServer();
     server.unref();
 
     server.once('error', () => {
-      if (port === 0) {
-        reject(new Error('Unable to reserve a free port'));
-        return;
-      }
-
-      const fallbackServer = net.createServer();
-      fallbackServer.unref();
-      fallbackServer.listen(0, '127.0.0.1', () => {
-        const address = fallbackServer.address();
-        const freePort = typeof address === 'object' && address ? address.port : 0;
-        fallbackServer.close(() => resolve(freePort));
-      });
+      reject(
+        new Error(
+          `${label} port ${port} is already in use. Stop the other process or change ${label === 'HTTPS' ? 'WEB_HTTPS_PORT' : 'WEB_PORT'} in your environment.`,
+        ),
+      );
     });
 
     server.listen(port, '127.0.0.1', () => {
-      const address = server.address();
-      const freePort = typeof address === 'object' && address ? address.port : port;
-      server.close(() => resolve(freePort));
+      server.close(() => resolve(port));
     });
   });
 }
@@ -60,10 +50,15 @@ function ensureTrustedCertificates() {
 }
 
 async function main() {
-  const webPort = await waitForFreePort(
-    Number(process.env.WEB_PORT || process.env.RCT_METRO_PORT || defaultWebPort),
-  );
-  const httpsPort = await waitForFreePort(Number(process.env.WEB_HTTPS_PORT || defaultHttpsPort));
+  const webPort = Number(process.env.WEB_PORT || process.env.RCT_METRO_PORT || defaultWebPort);
+  const httpsPort = Number(process.env.WEB_HTTPS_PORT || defaultHttpsPort);
+
+  if (!(webPort > 0) || !(httpsPort > 0)) {
+    throw new Error('WEB_PORT and WEB_HTTPS_PORT must be valid positive numbers.');
+  }
+
+  await assertPortAvailable(webPort, 'Web');
+  await assertPortAvailable(httpsPort, 'HTTPS');
   ensureTrustedCertificates();
   const secureUrl = `https://localhost:${httpsPort}`;
 
@@ -76,7 +71,7 @@ async function main() {
   const proxyArgs = ['--source', String(httpsPort), '--target', String(webPort)];
   proxyArgs.push('--key', httpsKeyPath, '--cert', httpsCertPath);
 
-  const expo = spawn('expo', ['start', '--web'], {
+  const expo = spawn('expo', ['start', '--web', '--port', String(webPort)], {
     cwd: projectRoot,
     env: expoEnv,
     stdio: ['ignore', 'pipe', 'pipe'],

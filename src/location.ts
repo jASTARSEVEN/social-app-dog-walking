@@ -15,8 +15,18 @@ export const DEFAULT_COORDINATE: Coordinate = {
 };
 
 const EARTH_RADIUS_METERS = 6371000;
-const MAX_ACCEPTABLE_ACCURACY_METERS = 65;
-const MAX_ACCEPTABLE_JUMP_METERS = 250;
+
+/**
+ * Consumer GPS often reports 50–150m accuracy outdoors; 65m was too strict and
+ * dropped almost all fixes → distance stayed near zero while you still moved.
+ * Web Geolocation is noisier and may batch updates, so we allow looser bounds there.
+ */
+const MAX_ACCEPTABLE_ACCURACY_METERS =
+  Platform.OS === 'web' ? 200 : 120;
+
+/** Max distance between accepted points; larger gaps recover after GPS dropouts. */
+const MAX_ACCEPTABLE_JUMP_METERS =
+  Platform.OS === 'web' ? 1200 : 600;
 const DISTANCE_UNIT_METERS: Record<DistanceUnit, number> = {
   mi: 1609.344,
   km: 1000,
@@ -215,7 +225,8 @@ export async function watchDeviceLocation(
     {
       accuracy: Location.Accuracy.BestForNavigation,
       distanceInterval: 5,
-      timeInterval: 3000,
+      // Slightly faster callbacks help distance sum smoothly while walking.
+      timeInterval: 2000,
       mayShowUserSettingsDialog: true,
     },
     (location) => {
@@ -306,7 +317,11 @@ export function isReliableLocationPoint(
   next: Coordinate,
   previous?: Coordinate | null,
 ): boolean {
-  if (next.accuracy && next.accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) {
+  if (
+    next.accuracy != null &&
+    Number.isFinite(next.accuracy) &&
+    next.accuracy > MAX_ACCEPTABLE_ACCURACY_METERS
+  ) {
     return false;
   }
 
@@ -314,7 +329,18 @@ export function isReliableLocationPoint(
     return true;
   }
 
-  return distanceBetweenMeters(previous, next) <= MAX_ACCEPTABLE_JUMP_METERS;
+  const step = distanceBetweenMeters(previous, next);
+  if (step <= MAX_ACCEPTABLE_JUMP_METERS) {
+    return true;
+  }
+
+  // GPS often goes quiet then reports one far-away fix; that used to be dropped at 250m
+  // and made total distance stay tiny. Accept the segment if accuracy passed above.
+  if (step > 8000) {
+    return false;
+  }
+
+  return true;
 }
 
 export function distanceBetweenMeters(a: Coordinate, b: Coordinate): number {
