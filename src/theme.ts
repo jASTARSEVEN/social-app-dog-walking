@@ -58,7 +58,9 @@ export const radius = {
 export const layout = {
   frameMaxWidth: 430,
   bottomNavHeight: 68,
-  contentBottomInset: 100,
+  // Shared bottom breathing room above the tab bar for scroll screens.
+  // Keep only a small gap so content sits close to the footer on all tabs.
+  contentBottomInset: 16,
 };
 
 export const shadows = {

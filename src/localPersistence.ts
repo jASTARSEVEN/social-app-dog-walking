@@ -153,6 +153,9 @@ export async function loadCustomMapMarkers(
 export type AppendCustomMapMarkerResult =
   | { ok: true }
   | { ok: false; message: string };
+export type RemoveCustomMapMarkerResult =
+  | { ok: true }
+  | { ok: false; message: string };
 
 export async function appendCustomMapMarker(
   marker: MapMarker,
@@ -179,6 +182,35 @@ export async function appendCustomMapMarker(
   );
   await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
 
+  return { ok: true };
+}
+
+export async function removeCustomMapMarker(
+  markerId: string,
+  authUserId?: string | null,
+): Promise<RemoveCustomMapMarkerResult> {
+  const trimmedMarkerId = markerId.trim();
+  if (!trimmedMarkerId) {
+    return { ok: false, message: 'Invalid marker id.' };
+  }
+
+  if (!isSupabaseConfigured) {
+    const current = await loadCustomMapMarkers();
+    const next = current.filter((marker) => marker.id !== trimmedMarkerId);
+    await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
+    return { ok: true };
+  }
+
+  await ensureSupabaseMapMarkerStorageMode();
+
+  const result = await deleteCustomMapMarkerFromSupabase(trimmedMarkerId, authUserId);
+  if (!result.ok) {
+    return result;
+  }
+
+  const cached = await readJson<MapMarker[]>(CUSTOM_MAP_MARKERS_KEY, []);
+  const next = cached.filter((marker) => marker.id !== trimmedMarkerId);
+  await AsyncStorage.setItem(CUSTOM_MAP_MARKERS_KEY, JSON.stringify(next));
   return { ok: true };
 }
 
@@ -374,6 +406,35 @@ async function insertCustomMapMarkerToSupabase(
     return {
       ok: false,
       message: error.message ?? 'Could not save the location to Supabase.',
+    };
+  }
+
+  return { ok: true };
+}
+
+async function deleteCustomMapMarkerFromSupabase(
+  markerId: string,
+  authUserId?: string | null,
+): Promise<RemoveCustomMapMarkerResult> {
+  if (!isSupabaseConfigured) {
+    return { ok: true };
+  }
+
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+  if (!userId) {
+    return { ok: false, message: 'You need to be signed in to delete a place.' };
+  }
+
+  const { error } = await supabase
+    .from('custom_map_markers')
+    .delete()
+    .eq('user_id', userId)
+    .eq('client_id', markerId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not delete the location from Supabase.',
     };
   }
 

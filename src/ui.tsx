@@ -1,6 +1,6 @@
-import React, { ReactNode, useEffect, useMemo, useState } from 'react';
+import React, { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Animated,
   Image,
   KeyboardTypeOptions,
   Modal,
@@ -8,7 +8,6 @@ import {
   ScrollView,
   StyleProp,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   TextStyle,
@@ -45,6 +44,7 @@ export interface SelectOption {
 }
 
 const BRAND_LOGO_IMAGE = require('./assets/Brand Logo.png');
+const APP_LOGO_IMAGE = require('./assets/APP Logo.png');
 
 export function AppRoot({
   children,
@@ -101,19 +101,93 @@ export function Card({
 
 export function LoadingStateCard({
   title = 'Loading',
-  message = 'We are fetching your latest data.',
   style,
 }: {
   title?: string;
   message?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const pulse = useRef(new Animated.Value(0.6)).current;
+  const dotAnims = useRef([
+    new Animated.Value(0.35),
+    new Animated.Value(0.35),
+    new Animated.Value(0.35),
+  ]).current;
+
+  useEffect(() => {
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.6,
+          duration: 900,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const dotSequence = dotAnims.map((dot) =>
+      Animated.sequence([
+        Animated.timing(dot, {
+          toValue: 1,
+          duration: 260,
+          useNativeDriver: true,
+        }),
+        Animated.timing(dot, {
+          toValue: 0.35,
+          duration: 260,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const dotLoop = Animated.loop(Animated.stagger(130, dotSequence));
+
+    pulseLoop.start();
+    dotLoop.start();
+
+    return () => {
+      pulseLoop.stop();
+      dotLoop.stop();
+    };
+  }, [dotAnims, pulse]);
+
   return (
-    <Card style={[styles.loadingCard, style]}>
-      <ActivityIndicator size="small" color={colors.primary} />
+    <View style={[styles.loadingCard, style]}>
+      <Animated.View style={[styles.loadingLogoBox, { opacity: pulse }]}>
+        <Image
+          source={BRAND_LOGO_IMAGE}
+          style={styles.loadingLogoImage}
+          resizeMode="contain"
+        />
+      </Animated.View>
+
+      <View style={styles.loadingDotsRow}>
+        {dotAnims.map((dot, index) => (
+          <Animated.View
+            key={`loading-dot-${index}`}
+            style={[
+              styles.loadingDot,
+              {
+                opacity: dot,
+                transform: [
+                  {
+                    scale: dot.interpolate({
+                      inputRange: [0.35, 1],
+                      outputRange: [0.82, 1.08],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ))}
+      </View>
+
       <Text style={styles.loadingTitle}>{title}</Text>
-      <Text style={styles.loadingMessage}>{message}</Text>
-    </Card>
+    </View>
   );
 }
 
@@ -226,7 +300,13 @@ export function AppHeader({
         </View>
         <View style={styles.appHeaderCenter}>
           {typeof title === 'string' ? (
-            <Text style={styles.appHeaderTitle}>{title}</Text>
+            <Text
+              style={styles.appHeaderTitle}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {title}
+            </Text>
           ) : (
             title
           )}
@@ -600,18 +680,49 @@ export function ToggleRow({
   value: boolean;
   onValueChange: (value: boolean) => void;
 }) {
+  const toggleX = useMemo(() => new Animated.Value(value ? 1 : 0), []);
+
+  useEffect(() => {
+    Animated.timing(toggleX, {
+      toValue: value ? 1 : 0,
+      duration: 160,
+      useNativeDriver: true,
+    }).start();
+  }, [toggleX, value]);
+
+  const knobTranslateX = toggleX.interpolate({
+    inputRange: [0, 1],
+    outputRange: [2, 20],
+  });
+
   return (
     <View style={styles.toggleRow}>
       <View style={{ flex: 1 }}>
         <Text style={styles.toggleTitle}>{title}</Text>
         <Text style={styles.toggleDescription}>{description}</Text>
       </View>
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        trackColor={{ false: colors.gray300, true: colors.primary }}
-        thumbColor={colors.white}
-      />
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: value }}
+        onPress={() => onValueChange(!value)}
+        style={({ pressed }) => [styles.togglePressable, pressed && { opacity: 0.9 }]}
+      >
+        <View
+          style={[
+            styles.toggleTrack,
+            { backgroundColor: value ? colors.primary : colors.gray300 },
+          ]}
+        >
+          <Animated.View
+            style={[
+              styles.toggleKnob,
+              {
+                transform: [{ translateX: knobTranslateX }],
+              },
+            ]}
+          />
+        </View>
+      </Pressable>
     </View>
   );
 }
@@ -1198,18 +1309,35 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xl,
-    minHeight: 160,
+    minHeight: 170,
+  },
+  loadingLogoBox: {
+    width: 112,
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingLogoImage: {
+    width: 92,
+    height: 38,
   },
   loadingTitle: {
-    ...typography.bodyStrong,
+    ...typography.h3,
     color: colors.text,
     textAlign: 'center',
   },
-  loadingMessage: {
-    ...typography.caption,
-    color: colors.textMuted,
-    textAlign: 'center',
-    maxWidth: 260,
+  loadingDotsRow: {
+    marginTop: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  loadingDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
   },
   buttonBase: {
     borderWidth: 1,
@@ -1370,6 +1498,27 @@ const styles = StyleSheet.create({
   toggleDescription: {
     ...typography.caption,
     color: colors.textMuted,
+  },
+  togglePressable: {
+    paddingLeft: spacing.sm,
+  },
+  toggleTrack: {
+    width: 44,
+    height: 26,
+    borderRadius: 13,
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  toggleKnob: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.white,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
   },
   segmented: {
     flexDirection: 'row',

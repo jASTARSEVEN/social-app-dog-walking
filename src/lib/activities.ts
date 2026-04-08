@@ -29,6 +29,9 @@ export type UpsertCommunityActivityPayload = {
 export type InsertActivityResult =
   | { ok: true; id: string }
   | { ok: false; message: string };
+export type DeleteCommunityPostResult =
+  | { ok: true }
+  | { ok: false; message: string };
 
 function slugToLabel(raw: string | null | undefined, fallback: string): string {
   if (raw == null || !String(raw).trim()) return fallback;
@@ -258,6 +261,40 @@ export async function insertCommunityActivityToSupabase(
   payload: UpsertCommunityActivityPayload,
 ): Promise<InsertActivityResult> {
   return insertCommunityDiscoveryPostToSupabase(payload);
+}
+
+export async function deleteCommunityDiscoveryPostFromSupabase(
+  postId: string,
+  authUserId?: string | null,
+): Promise<DeleteCommunityPostResult> {
+  if (!isSupabaseConfigured) {
+    return { ok: true };
+  }
+
+  const trimmedPostId = postId.trim();
+  if (!trimmedPostId) {
+    return { ok: false, message: 'Invalid post id.' };
+  }
+
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+  if (!userId) {
+    return { ok: false, message: 'Sign in to delete this post.' };
+  }
+
+  const { error } = await supabase
+    .from('community_activities')
+    .delete()
+    .eq('id', trimmedPostId)
+    .eq('user_id', userId);
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message ?? 'Could not delete this post.',
+    };
+  }
+
+  return { ok: true };
 }
 
 export type FetchDiscoveryResult =

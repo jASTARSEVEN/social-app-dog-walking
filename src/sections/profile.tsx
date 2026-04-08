@@ -123,7 +123,6 @@ export function EnhancedProfile({
         <AppHeader
           brandLogo={isOwnProfile}
           title={profile.username}
-          subtitle={isOwnProfile ? 'Your profile' : 'Public profile'}
           right={
             <View style={styles.topBarActions}>
               {isOwnProfile ? (
@@ -496,7 +495,6 @@ export function ViewOtherProfile({
             ) : null
           }
           title={profile.username}
-          subtitle="Public profile"
           right={
             <View style={styles.topBarActions}>
               <AppButton
@@ -779,7 +777,6 @@ export function EditProfile({
           />
         }
         title="Edit Profile"
-        subtitle="Update your profile details"
         right={
           <AppButton
             label={isSaving ? 'Saving…' : 'Save'}

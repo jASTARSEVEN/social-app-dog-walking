@@ -224,7 +224,6 @@ export function HomeFeed({
           <AppHeader
             brandLogo
             title="Pawchio"
-            subtitle="Home feed"
             right={
               <View style={styles.homeHeaderActions}>
                 <AppButton
@@ -310,7 +309,8 @@ export function HomeFeed({
         style={[
           styles.floatingCreateShell,
           {
-            bottom: layout.bottomNavHeight + Math.max(insets.bottom, 8) + spacing.lg,
+            // Keep the FAB visually anchored to the bottom nav, not floating too high.
+            bottom: Math.max(insets.bottom, 8) + spacing.sm,
           },
         ]}
       >
@@ -385,6 +385,8 @@ function PostCard({
   onReportPostAuthor?: (username: string) => void;
   onBookmarkChange?: (postId: string, bookmarked: boolean) => void;
 }) {
+  const ACTION_ICON_SIZE = 22;
+  const ACTION_ICON_STROKE = 2.1;
   const [liked, setLiked] = useState(false);
   const [bookmarked, setBookmarked] = useState(() => post.bookmark === true);
   const [likeCount, setLikeCount] = useState(post.likes);
@@ -573,7 +575,8 @@ function PostCard({
                 disabled={!canInteractWithOwnPost}
                 icon={
                   <Heart
-                    size={24}
+                    size={ACTION_ICON_SIZE}
+                    strokeWidth={ACTION_ICON_STROKE}
                     color={liked ? colors.danger : colors.text}
                     fill={liked ? colors.danger : 'transparent'}
                   />
@@ -583,13 +586,25 @@ function PostCard({
               <AppButton
                 variant="ghost"
                 size="icon"
-                icon={<MessageCircle size={24} color={colors.text} />}
+                icon={
+                  <MessageCircle
+                    size={ACTION_ICON_SIZE}
+                    strokeWidth={ACTION_ICON_STROKE}
+                    color={colors.text}
+                  />
+                }
                 onPress={() => setShowComments(true)}
               />
               <AppButton
                 variant="ghost"
                 size="icon"
-                icon={<Send size={24} color={colors.text} />}
+                icon={
+                  <Send
+                    size={ACTION_ICON_SIZE}
+                    strokeWidth={ACTION_ICON_STROKE}
+                    color={colors.text}
+                  />
+                }
                 onPress={handleSharePost}
               />
             </View>
@@ -599,7 +614,8 @@ function PostCard({
               disabled={!canInteractWithOwnPost}
               icon={
                 <Bookmark
-                  size={24}
+                  size={ACTION_ICON_SIZE}
+                  strokeWidth={ACTION_ICON_STROKE}
                   color={bookmarked ? colors.primary : colors.text}
                   fill={bookmarked ? colors.primary : 'transparent'}
                 />

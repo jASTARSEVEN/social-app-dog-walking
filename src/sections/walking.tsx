@@ -484,7 +484,6 @@ export function EnhancedWalkingTracker({
             />
           }
           title="Walking Tracker"
-          subtitle="Track your adventures with your pup"
         />
 
         <View style={styles.content}>

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
+  ImageBackground,
   KeyboardAvoidingView,
   Platform,
   Image,
@@ -29,38 +31,29 @@ import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
 import { loadWalkHistory } from '../localPersistence';
 
 const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.png');
+const SPLASH_HERO_BG = require('../assets/pawchio-splash-hero-bg.png');
+const STREAK_CARD_BG = require('../assets/pawchio-streak-card-bg.png');
 
 type AuthError = string | null;
 
 export function LaunchSplashScreen() {
   return (
     <View style={styles.launchScreen}>
-      <LinearGradient
-        colors={['#F6F9FF', '#EAF0FF', '#FFFFFF']}
-        style={styles.launchGradient}
-      >
-        <View style={styles.launchGlowTop} />
-        <View style={styles.launchGlowBottom} />
-
-        <View style={styles.launchCenter}>
-          <View style={styles.launchIconWrap}>
-            <Image
-              source={BRAND_LOGO_IMAGE}
-              resizeMode="contain"
-              style={styles.launchLogoImage}
-            />
-          </View>
-          <Text style={styles.launchSubtitle}>
-            Walks, buddies, and pet moments coming right up.
-          </Text>
-
-          <View style={styles.launchDots}>
-            <View style={[styles.launchDot, styles.launchDotPrimary]} />
-            <View style={[styles.launchDot, styles.launchDotSecondary]} />
-            <View style={[styles.launchDot, styles.launchDotTertiary]} />
-          </View>
+      <View style={styles.launchCenter}>
+        <View style={styles.launchIconWrap}>
+          <Image
+            source={BRAND_LOGO_IMAGE}
+            resizeMode="contain"
+            style={styles.launchLogoImage}
+          />
         </View>
-      </LinearGradient>
+        <Text style={styles.launchSubtitle}>Loading buddies</Text>
+        <ActivityIndicator
+          style={styles.launchSpinner}
+          size="small"
+          color={colors.primary}
+        />
+      </View>
     </View>
   );
 }
@@ -73,6 +66,19 @@ export function SplashScreen({
   onSignup: () => void;
 }) {
   const [weeklyDistanceKm, setWeeklyDistanceKm] = useState<number>(0);
+  const fallbackWeeklyDistanceKm = useState(() => {
+    // Stable per day: feels random but does not flicker every render.
+    const now = new Date();
+    const seed = Number(
+      `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+        now.getDate(),
+      ).padStart(2, '0')}`,
+    );
+    const value = 0.8 + (seed % 53) / 10; // 0.8 .. 6.0
+    return Math.round(value * 10) / 10;
+  })[0];
+  const displayedWeeklyDistanceKm =
+    weeklyDistanceKm > 0 ? weeklyDistanceKm : fallbackWeeklyDistanceKm;
 
   useEffect(() => {
     let cancelled = false;
@@ -134,15 +140,26 @@ export function SplashScreen({
 
         <View style={styles.collage}>
           <View style={[styles.collageCard, styles.collageCardPrimary]}>
-            <LinearGradient
-              colors={['#E8F0FF', '#A9C8FF', '#4F7CFF']}
+            <ImageBackground
+              source={SPLASH_HERO_BG}
               style={styles.collageImageLarge}
+              imageStyle={styles.collageHeroImage}
+              resizeMode="cover"
             >
+              <LinearGradient
+                // Stronger overlay to keep text readable on bright photos.
+                colors={[
+                  'rgba(10, 18, 38, 0.42)',
+                  'rgba(52, 87, 213, 0.34)',
+                  'rgba(10, 18, 38, 0.62)',
+                ]}
+                style={StyleSheet.absoluteFill}
+              />
               <View style={styles.collageHeroMetricRow}>
                 <View style={styles.collageHeroMetric}>
                   <Footprints size={18} color={colors.white} />
                   <Text style={styles.collageHeroMetricValue}>
-                    {weeklyDistanceKm.toFixed(1)} km
+                    {displayedWeeklyDistanceKm.toFixed(1)} km
                   </Text>
                   <Text style={styles.collageHeroMetricLabel}>Walked this week</Text>
                 </View>
@@ -152,9 +169,9 @@ export function SplashScreen({
                   <Text style={styles.collageHeroMetricLabel}>Buddy matching</Text>
                 </View>
               </View>
-            </LinearGradient>
+            </ImageBackground>
             <LinearGradient
-              colors={['transparent', 'rgba(15, 23, 42, 0.75)']}
+              colors={['transparent', 'rgba(15, 23, 42, 0.84)']}
               style={styles.collageOverlay}
             />
             <View style={styles.collageCopy}>
@@ -164,26 +181,51 @@ export function SplashScreen({
           </View>
 
           <View style={styles.collageSecondaryRow}>
-            <Card style={[styles.collageInfoCard, { backgroundColor: colors.primary }]}>
-              <View style={styles.collageInfoBadge}>
-                <Footprints size={14} color={colors.white} />
-                <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
-              </View>
-              <View style={styles.collageInfoMetricRow}>
-              <Text style={styles.collageInfoTitle}>
-                {weeklyDistanceKm.toFixed(1)}
-              </Text>
-                <Text style={styles.collageInfoUnit}>km</Text>
-              </View>
-              <Text style={styles.collageInfoSubtitle}>
-                This week with your walking streak alive.
-              </Text>
-            </Card>
+            <View style={[styles.collageInfoCard, styles.collageInfoCardImageWrap]}>
+              <ImageBackground
+                source={SPLASH_HERO_BG}
+                style={StyleSheet.absoluteFill}
+                imageStyle={styles.collageStreakImage}
+                resizeMode="cover"
+              >
+                <LinearGradient
+                  colors={[
+                    'rgba(10, 18, 38, 0.34)',
+                    'rgba(52, 87, 213, 0.22)',
+                    'rgba(10, 18, 38, 0.62)',
+                  ]}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.collageInfoInner}>
+                  <View style={styles.collageInfoBadge}>
+                    <Footprints size={14} color={colors.white} />
+                    <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
+                  </View>
+                  <View style={styles.collageInfoMetricRow}>
+                    <Text style={styles.collageInfoTitle}>
+                      {displayedWeeklyDistanceKm.toFixed(1)}
+                    </Text>
+                    <Text style={styles.collageInfoUnit}>km</Text>
+                  </View>
+                  <Text style={styles.collageInfoSubtitle}>
+                    This week with your walking streak alive.
+                  </Text>
+                </View>
+              </ImageBackground>
+            </View>
 
             <Card style={styles.collageMiniCard}>
-              <View style={styles.collageMiniIconWrap}>
-                <MapPin size={18} color={colors.primary} />
-              </View>
+              <ImageBackground
+                source={STREAK_CARD_BG}
+                style={styles.collageMiniPreview}
+                imageStyle={styles.collageMiniPreviewImage}
+                resizeMode="cover"
+              >
+                <LinearGradient
+                  colors={['rgba(10, 18, 38, 0.18)', 'rgba(10, 18, 38, 0.52)']}
+                  style={StyleSheet.absoluteFill}
+                />
+              </ImageBackground>
               <Text style={styles.collageMiniTitle}>Nearby pet friends</Text>
               <Text style={styles.collageMiniBody}>
                 As soon as your community starts posting, local buddies and places show up here.
@@ -290,9 +332,6 @@ export function LoginScreen({
       <Card style={styles.formCard}>
         <View style={styles.formHeaderBlock}>
           <Text style={styles.formHeroTitle}>Log In</Text>
-          <Text style={styles.formHeroSubtitle}>
-            Use any valid email and a password with at least 6 characters in this prototype flow.
-          </Text>
         </View>
 
         {error ? <AuthErrorCard message={error} /> : null}
@@ -363,7 +402,6 @@ export function SignupScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [agreeToCommunity, setAgreeToCommunity] = useState(true);
   const [error, setError] = useState<AuthError>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -374,7 +412,6 @@ export function SignupScreen({
       email,
       password,
       confirmPassword,
-      agreeToCommunity,
     );
 
     if (nextError) {
@@ -471,9 +508,6 @@ export function SignupScreen({
       <Card style={styles.formCard}>
         <View style={styles.formHeaderBlock}>
           <Text style={styles.formHeroTitle}>Create Account</Text>
-          <Text style={styles.formHeroSubtitle}>
-            Build your profile in a few quick steps. You can refine pets, bio, and details once you’re inside.
-          </Text>
         </View>
 
         {error ? <AuthErrorCard message={error} /> : null}
@@ -539,13 +573,6 @@ export function SignupScreen({
           icon={<Lock size={16} color={colors.textSoft} />}
           secureTextEntry
           autoCapitalize="none"
-        />
-
-        <ToggleRow
-          title="Community-ready profile"
-          description={agreeToCommunity ? 'You agree to join respectfully and keep meetups safe.' : 'You need to agree before entering the app.'}
-          value={agreeToCommunity}
-          onValueChange={setAgreeToCommunity}
         />
 
         <AppButton
@@ -699,7 +726,6 @@ function validateSignup(
   email: string,
   password: string,
   confirmPassword: string,
-  agreeToCommunity: boolean,
 ): AuthError {
   if (!fullName.trim()) {
     return 'Full name is required.';
@@ -715,9 +741,6 @@ function validateSignup(
   }
   if (password !== confirmPassword) {
     return 'Passwords do not match yet.';
-  }
-  if (!agreeToCommunity) {
-    return 'You need to agree to the community-ready profile toggle before continuing.';
   }
   return null;
 }
@@ -738,30 +761,10 @@ const styles = StyleSheet.create({
   },
   launchScreen: {
     flex: 1,
-  },
-  launchGradient: {
-    flex: 1,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxl,
-  },
-  launchGlowTop: {
-    position: 'absolute',
-    top: 80,
-    right: -10,
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: 'rgba(52, 87, 213, 0.11)',
-  },
-  launchGlowBottom: {
-    position: 'absolute',
-    bottom: 110,
-    left: -30,
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    backgroundColor: 'rgba(34, 197, 94, 0.08)',
   },
   launchCenter: {
     alignItems: 'center',
@@ -785,29 +788,10 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
     maxWidth: 260,
+    marginTop: spacing.xs,
   },
-  launchDots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.xxl,
-  },
-  launchDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  launchDotPrimary: {
-    backgroundColor: colors.primary,
-    opacity: 1,
-  },
-  launchDotSecondary: {
-    backgroundColor: colors.primary,
-    opacity: 0.45,
-  },
-  launchDotTertiary: {
-    backgroundColor: colors.primary,
-    opacity: 0.2,
+  launchSpinner: {
+    marginTop: spacing.md,
   },
   splashContent: {
     paddingHorizontal: spacing.lg,
@@ -889,6 +873,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
     padding: spacing.lg,
   },
+  collageHeroImage: {
+    borderRadius: radius.xl,
+  },
   collageHeroMetricRow: {
     flexDirection: 'row',
     gap: spacing.sm,
@@ -897,9 +884,9 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: radius.lg,
     padding: spacing.md,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0.28)',
     gap: 6,
   },
   collageHeroMetricValue: {
@@ -925,7 +912,7 @@ const styles = StyleSheet.create({
   },
   collageEyebrow: {
     ...typography.captionStrong,
-    color: 'rgba(255,255,255,0.82)',
+    color: 'rgba(255,255,255,0.88)',
     marginBottom: 4,
   },
   collageTitle: {
@@ -942,6 +929,22 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     padding: spacing.md,
   },
+  collageInfoCardImageWrap: {
+    flex: 1,
+    minHeight: 156,
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+    padding: 0,
+    backgroundColor: colors.gray200,
+  },
+  collageStreakImage: {
+    borderRadius: radius.xl,
+  },
+  collageInfoInner: {
+    flex: 1,
+    padding: spacing.md,
+    justifyContent: 'flex-start',
+  },
   collageInfoBadge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -950,7 +953,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
     marginBottom: spacing.md,
   },
   collageInfoBadgeText: {
@@ -983,6 +986,15 @@ const styles = StyleSheet.create({
     width: 130,
     padding: spacing.sm,
     gap: spacing.sm,
+  },
+  collageMiniPreview: {
+    width: '100%',
+    height: 88,
+    overflow: 'hidden',
+  },
+  collageMiniPreviewImage: {
+    borderRadius: radius.md,
+    backgroundColor: colors.gray100,
   },
   collageMiniIconWrap: {
     width: 42,

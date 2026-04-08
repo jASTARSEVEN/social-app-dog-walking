@@ -38,6 +38,7 @@ import {
   Search,
   Send,
   Star,
+  Trash2,
   Trees,
   Users,
   Utensils,
@@ -52,6 +53,8 @@ import {
 import { AppMap, type AppMapMarker } from '../components/AppMap';
 import { uniqueImageUris } from '../defaults';
 import {
+  distanceBetweenMeters,
+  formatDistanceFromMeters,
   formatCoordinateLabel,
   reverseGeocodeCoordinate,
 } from '../location';
@@ -61,6 +64,7 @@ import {
   appendCustomMapMarker,
   appendBuddyChatMessage,
   appendNotification,
+  removeCustomMapMarker,
   loadJoinedBuddyPostIds,
   loadJoinedBuddyUsernames,
   loadBuddyChatMessages,
@@ -78,6 +82,7 @@ import {
 } from '../localPersistence';
 import { colors, layout, radius, spacing, typography } from '../theme';
 import {
+  deleteCommunityDiscoveryPostFromSupabase,
   fetchPublishedCommunityDiscoveryFromSupabase,
   insertCommunityDiscoveryPostToSupabase,
 } from '../lib/activities';
@@ -114,6 +119,7 @@ import {
 } from '../ui';
 
 const EVENT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MAX_ADD_PLACE_RADIUS_METERS = 20000;
 
 function getStartOfLocalDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -519,7 +525,6 @@ export function SearchTab({
           />
         }
         title="Search"
-        subtitle="Find pets, owners, breeds"
         body={
           <InputField
             value={query}
@@ -555,13 +560,13 @@ export function SearchTab({
           ))}
         </View>
       ) : (
-        <Card style={styles.emptyStateCard}>
+        <View style={styles.emptyStateCard}>
           <Search size={24} color={colors.primary} />
           <Text style={styles.emptyStateTitle}>No posts yet</Text>
           <Text style={styles.emptyStateBody}>
             Posts you create or load from Supabase will appear here for search.
           </Text>
-        </Card>
+        </View>
       )}
 
       <AppModal
@@ -656,7 +661,6 @@ export function NotificationsTab({
           />
         }
         title="Notifications"
-        subtitle="Recent updates"
       />
 
       {items.length ? (
@@ -670,13 +674,13 @@ export function NotificationsTab({
           ))}
         </View>
       ) : (
-        <Card style={styles.emptyStateCard}>
+        <View style={styles.emptyStateCard}>
           <AlertCircle size={24} color={colors.primary} />
           <Text style={styles.emptyStateTitle}>No notifications yet</Text>
           <Text style={styles.emptyStateBody}>
             New activity like buddy messages, map pins, and walk shares will land here.
           </Text>
-        </Card>
+        </View>
       )}
     </ScreenScrollView>
   );
@@ -839,7 +843,6 @@ export function FindPage({
         <AppHeader
           brandLogo
           title="Find"
-          subtitle="Connect with pet lovers nearby"
           body={
             <View style={styles.findButtonRowWrap}>
               <View style={styles.findButtonRow}>
@@ -885,6 +888,29 @@ export function FindPage({
             posts={buddyPosts}
             viewerProfile={viewerProfile}
             onOpenChat={onOpenChat}
+            onDeleteOwnPost={async (post) => {
+              const previous = buddyPosts;
+              setBuddyPosts((current) =>
+                current.filter((currentPost) => currentPost.id !== post.id),
+              );
+
+              if (isSupabaseConfigured) {
+                const result = await deleteCommunityDiscoveryPostFromSupabase(
+                  post.id,
+                  authUserId,
+                );
+                if (!result.ok) {
+                  setBuddyPosts(previous);
+                  showAppNotice('Could not delete post', result.message);
+                  return;
+                }
+              }
+
+              showAppNotice(
+                'Post deleted',
+                'Your buddy post was removed successfully.',
+              );
+            }}
             isLoading={isLoadingDiscovery}
           />
         ) : null}
@@ -976,11 +1002,13 @@ function FindBuddiesTab({
   posts,
   viewerProfile,
   onOpenChat,
+  onDeleteOwnPost,
   isLoading = false,
 }: {
   posts: BuddyPost[];
   viewerProfile: UserProfile;
   onOpenChat: (peerUsername: string) => void;
+  onDeleteOwnPost: (post: BuddyPost) => Promise<void>;
   isLoading?: boolean;
 }) {
   const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
@@ -991,6 +1019,7 @@ function FindBuddiesTab({
   const [likedSwipeIds, setLikedSwipeIds] = useState<Set<string>>(() => new Set());
   const [matchUsernames, setMatchUsernames] = useState<Set<string>>(() => new Set());
   const [incomingSwipeUsernames, setIncomingSwipeUsernames] = useState<Set<string>>(() => new Set());
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -1122,17 +1151,9 @@ function FindBuddiesTab({
           </ScrollView>
         </View>
 
-        <InfoBanner
-          icon={<Dog size={18} color={colors.primary} />}
-          title="Find 1-on-1 Walking Buddies"
-          description="Connect with nearby pet owners for private walks, playtime, and adventures!"
-          style={{ borderColor: colors.primary, marginHorizontal: spacing.lg }}
-        />
-
         {isLoading ? (
           <LoadingStateCard
             title="Loading buddies"
-            message="Fetching the latest buddy posts from Supabase."
             style={styles.findLoadingCard}
           />
         ) : (
@@ -1148,8 +1169,26 @@ function FindBuddiesTab({
                 {filtered.map((post) => {
                   const joined = joinedIds.includes(post.id);
                   const isOwnPost = post.username === viewerProfile.username;
+                  const isDeleting = deletingPostId === post.id;
                   return (
                     <Card key={post.id} style={styles.findCard}>
+                      {isOwnPost ? (
+                        <AppButton
+                          variant="ghost"
+                          size="icon"
+                          icon={<Trash2 size={16} color={colors.danger} />}
+                          style={styles.findDeleteButton}
+                          disabled={isDeleting}
+                          onPress={() => {
+                            setDeletingPostId(post.id);
+                            void onDeleteOwnPost(post).finally(() => {
+                              setDeletingPostId((current) =>
+                                current === post.id ? null : current,
+                              );
+                            });
+                          }}
+                        />
+                      ) : null}
                       <View style={styles.findUserRow}>
                         <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
                         <View style={{ flex: 1 }}>
@@ -1239,13 +1278,13 @@ function FindBuddiesTab({
                 })}
               </View>
             ) : (
-              <Card style={styles.emptyStateCard}>
+              <View style={styles.emptyStateCard}>
                 <Users size={24} color={colors.primary} />
                 <Text style={styles.emptyStateTitle}>No buddy posts yet</Text>
                 <Text style={styles.emptyStateBody}>
                   Post your own one-on-one walking buddy request to start the community board.
                 </Text>
-              </Card>
+              </View>
             )}
           </>
         )}
@@ -1559,8 +1598,8 @@ export function BuddyChatTab({
     onActivePeerChange?.(selectedThread?.peerUsername ?? null);
   }, [onActivePeerChange, selectedThread?.peerUsername]);
 
-  const chatComposerBottom =
-    layout.bottomNavHeight + Math.max(insets.bottom, 4) + spacing.xs;
+  // Dock the composer closer to the bottom nav.
+  const chatComposerBottom = Math.max(insets.bottom - 2, 0);
   const chatScreenBottomPadding = selectedThread
     ? chatComposerBottom + Math.max(composerHeight, 64) + spacing.xs
     : layout.contentBottomInset;
@@ -1630,38 +1669,31 @@ export function BuddyChatTab({
           styles.chatScreenContent,
           { paddingBottom: chatScreenBottomPadding },
         ]}
+        stickyHeaderIndices={[0]}
       >
         <AppHeader
           brandLogo
-          title="Chat"
-          subtitle="Conversation history"
+          title="Buddy Chat"
           right={
-            <AppButton
-              label="Buddies"
-              variant="outline"
-              size="sm"
-              onPress={onOpenBuddies}
-            />
+            !loading ? (
+              <AppButton
+                label="Browse Buddies"
+                variant="outline"
+                size="sm"
+                onPress={onOpenBuddies}
+              />
+            ) : null
           }
         />
 
         <View style={styles.chatSection}>
-          <InfoBanner
-            title="1:1 Chat"
-            description={
-              isSupabaseConfigured
-                ? 'Private chat history with your selected buddy.'
-                : 'Private chat history with the walking buddies you message.'
-            }
-          />
-
           {loading ? (
-            <Card style={styles.chatLoadingStateCard}>
-              <Text style={styles.emptyStateTitle}>Loading chats</Text>
-              <Text style={styles.emptyStateBody}>
-                We’re pulling in your buddy conversations.
-              </Text>
-            </Card>
+            <View style={styles.chatLoadingWrap}>
+              <LoadingStateCard
+                title="Loading chats"
+                style={styles.chatLoadingStateCard}
+              />
+            </View>
           ) : orderedThreads.length ? (
             <View style={styles.chatLayout}>
               <Card style={styles.chatConversationCard}>
@@ -1677,9 +1709,6 @@ export function BuddyChatTab({
                         <View style={{ flex: 1 }}>
                           <Text style={styles.chatConversationTitle}>
                             {selectedThread.peerUsername}
-                          </Text>
-                          <Text style={styles.chatConversationSubtitle}>
-                            Conversation history
                           </Text>
                         </View>
                       </View>
@@ -1753,13 +1782,13 @@ export function BuddyChatTab({
               </Card>
             </View>
           ) : (
-            <Card style={styles.chatEmptyStateCard}>
+            <View style={styles.chatEmptyStateCard}>
               <Text style={styles.emptyStateTitle}>No chats yet</Text>
               <Text style={styles.emptyStateBody}>
                 Your buddy conversations will appear here once you message someone.
               </Text>
               <AppButton label="Go to Buddies" onPress={onOpenBuddies} />
-            </Card>
+            </View>
           )}
         </View>
       </ScreenScrollView>
@@ -1792,8 +1821,8 @@ export function BuddyChatTab({
                 inputStyle={styles.chatComposerInput}
               />
               <AppButton
-                label="Send"
                 icon={<Send size={16} color={colors.white} />}
+                size="icon"
                 style={styles.chatComposerSendButton}
                 onPress={handleSendMessage}
               />
@@ -1893,13 +1922,13 @@ function FindActivitiesTab({
             ))}
           </View>
         ) : (
-          <Card style={styles.emptyStateCard}>
+          <View style={styles.emptyStateCard}>
             <Calendar size={24} color={colors.primary} />
             <Text style={styles.emptyStateTitle}>No activities published yet</Text>
             <Text style={styles.emptyStateBody}>
               Create the first group meetup, playdate, or walk to populate discovery.
             </Text>
-          </Card>
+          </View>
         )}
 
         {filtered.length ? (
@@ -3175,6 +3204,26 @@ export function PetFriendlyMap({
   const approximateWebLocation = useApproximateWebLocation();
 
   useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      // Keep location updates flowing so the map can show "you" + nearby places together.
+      const started = await gpsLocation.startWatching({ filterReliablePoints: true });
+      if (cancelled) return;
+
+      // If watching could not start (transient failures happen on web), try a one-off refresh.
+      if (!started && !gpsLocation.currentLocation && gpsLocation.permissionState !== 'denied') {
+        await gpsLocation.refreshCurrentLocation();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      gpsLocation.stopWatching();
+    };
+  }, [gpsLocation.permissionState]);
+
+  useEffect(() => {
     let isActive = true;
 
     void loadCustomMapMarkers(authUserId).then((customMarkers) => {
@@ -3328,15 +3377,54 @@ export function PetFriendlyMap({
       return;
     }
 
+    if (!draftCoordinates) {
+      showAppNotice(
+        'Pin location required',
+        'Pick a location on the map or use your current location before adding this place.',
+      );
+      return;
+    }
+
+    const userAnchorLocation =
+      resolvedUserLocation ?? (await gpsLocation.requestCurrentLocation());
+
+    if (!userAnchorLocation) {
+      const reason =
+        gpsLocation.locationError ??
+        approximateWebLocation.approximateLocationError ??
+        'Allow location access so we can validate the place range around you.';
+      showAppNotice('Location unavailable', reason);
+      return;
+    }
+
+    const candidateLocation: Coordinate = {
+      latitude: draftCoordinates.lat,
+      longitude: draftCoordinates.lng,
+    };
+    const distanceFromUserMeters = distanceBetweenMeters(
+      userAnchorLocation,
+      candidateLocation,
+    );
+    if (distanceFromUserMeters > MAX_ADD_PLACE_RADIUS_METERS) {
+      showAppNotice(
+        'Out of range',
+        `You can only add places within ${formatDistanceFromMeters(
+          MAX_ADD_PLACE_RADIUS_METERS,
+          'km',
+        )} of your current location.`,
+      );
+      return;
+    }
+
     const nextMarker: MapMarker = {
       id: `marker-${Date.now()}`,
       name: placeName.trim(),
       type: placeType as MapMarkerType,
-      lat: draftCoordinates?.lat || 40.7829,
-      lng: draftCoordinates?.lng || -73.9654,
+      lat: draftCoordinates.lat,
+      lng: draftCoordinates.lng,
       rating: placeType === 'warning' ? 0 : 5,
       reviews: 1,
-      distance: 'New',
+      distance: formatDistanceFromMeters(distanceFromUserMeters, 'km'),
       description: description.trim(),
       facilities: facilities
         .split(',')
@@ -3375,16 +3463,33 @@ export function PetFriendlyMap({
     });
   };
 
+  const handleDeleteLocation = async (marker: MapMarker) => {
+    const previousMarkers = markerItems;
+
+    setMarkerItems((current) =>
+      current.filter((currentMarker) => currentMarker.id !== marker.id),
+    );
+    setSelectedMarker((current) => (current?.id === marker.id ? null : current));
+
+    const result = await removeCustomMapMarker(marker.id, authUserId);
+    if (!result.ok) {
+      setMarkerItems(previousMarkers);
+      showAppNotice('Could not delete location', result.message);
+      return;
+    }
+
+    showAppNotice('Location removed', `${marker.name} was removed from the map.`);
+  };
+
   return (
     <>
       <ScreenScrollView backgroundColor={colors.surface}>
         <AppHeader
           brandLogo
-          title="Pet-Friendly Places"
-          subtitle="Discover cafes, parks, hotels, and helpful local spots."
+          title="Pet Places"
           right={
             <AppButton
-              label="Add Place"
+              label="Add"
               size="sm"
               icon={<Plus size={16} color={colors.white} />}
               onPress={() => setShowAddDialog(true)}
@@ -3438,6 +3543,13 @@ export function PetFriendlyMap({
             <View style={styles.cardStack}>
               {filteredMarkers.map((marker) => (
                 <Card key={marker.id} style={styles.locationCard}>
+                  <AppButton
+                    variant="ghost"
+                    size="icon"
+                    icon={<Trash2 size={16} color={colors.danger} />}
+                    style={styles.locationDeleteButton}
+                    onPress={() => handleDeleteLocation(marker)}
+                  />
                   <Pressable onPress={() => setSelectedMarker(marker)} style={styles.locationCardInner}>
                     <View
                       style={[
@@ -3485,13 +3597,13 @@ export function PetFriendlyMap({
               ))}
             </View>
           ) : (
-            <Card style={styles.emptyStateCard}>
+            <View style={styles.emptyStateCard}>
               <MapPin size={24} color={colors.primary} />
               <Text style={styles.emptyStateTitle}>No places pinned yet</Text>
               <Text style={styles.emptyStateBody}>
                 Add the first pet-friendly location to start building the community map.
               </Text>
-            </Card>
+            </View>
           )}
         </View>
       </ScreenScrollView>
@@ -3943,28 +4055,37 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   emptyStateCard: {
-    margin: spacing.lg,
-    padding: spacing.lg,
+    marginHorizontal: spacing.lg,
+    minHeight: 320,
     gap: spacing.sm,
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chatEmptyStateCard: {
-    padding: spacing.lg,
+    minHeight: 320,
     gap: spacing.sm,
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chatLoadingStateCard: {
-    padding: spacing.lg,
-    gap: spacing.sm,
-    alignItems: 'flex-start',
+    width: '100%',
+    maxWidth: 320,
+  },
+  chatLoadingWrap: {
+    flex: 1,
+    minHeight: 320,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyStateTitle: {
     ...typography.h3,
     color: colors.text,
+    textAlign: 'center',
   },
   emptyStateBody: {
     ...typography.body,
     color: colors.textMuted,
+    textAlign: 'center',
   },
   searchLoadingCard: {
     margin: spacing.lg,
@@ -4134,6 +4255,8 @@ const styles = StyleSheet.create({
   chatComposerCard: {
     padding: spacing.sm,
     gap: spacing.xs,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
   },
   chatThreadHeader: {
     flexDirection: 'row',
@@ -4246,8 +4369,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   chatComposerSendButton: {
-    minWidth: 74,
-    paddingHorizontal: spacing.md,
+    width: 44,
+    height: 44,
+    paddingHorizontal: 0,
     alignSelf: 'center',
   },
   chatEmptyMessages: {
@@ -4289,6 +4413,13 @@ const styles = StyleSheet.create({
   findCard: {
     padding: spacing.lg,
     gap: spacing.md,
+    position: 'relative',
+  },
+  findDeleteButton: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    zIndex: 2,
   },
   findUserRow: {
     flexDirection: 'row',
@@ -4677,6 +4808,13 @@ const styles = StyleSheet.create({
   },
   locationCard: {
     padding: spacing.lg,
+    position: 'relative',
+  },
+  locationDeleteButton: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    zIndex: 2,
   },
   locationCardInner: {
     flexDirection: 'row',
