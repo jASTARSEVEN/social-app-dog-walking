@@ -5,13 +5,18 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./src/assets/ico.png",
     "ios": {
       "bundleIdentifier": "com.pawchio.app",
       "supportsTablet": true
     },
     "android": {
       "package": "com.pawchio.app",
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./src/assets/ico.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "assetBundlePatterns": ["src/assets/**/*"]
   }
