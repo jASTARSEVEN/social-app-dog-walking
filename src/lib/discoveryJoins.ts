@@ -4,6 +4,7 @@ import {
   resolveSupabaseAuthUserId,
   supabase,
 } from './supabase';
+import { loadJoinedActivityPostIds } from '../localPersistence';
 
 type ActivityEmbed = {
   id?: string;
@@ -192,35 +193,54 @@ export async function fetchMyDiscoveryJoinedActivityIds(
 export async function fetchJoinedGroupActivitiesForChat(
   authUserId?: string | null,
 ): Promise<JoinedGroupActivity[]> {
+  // Keep Chat usable even if remote joins query fails: include local joined activity ids.
+  const localJoinedIds = Array.from(new Set(await loadJoinedActivityPostIds()));
+  const outById = new Map<string, JoinedGroupActivity>();
+
   if (!isSupabaseConfigured) {
-    return [];
+    for (const id of localJoinedIds) {
+      outById.set(id, { activityId: id, title: 'Group activity' });
+    }
+    return Array.from(outById.values());
   }
 
   const userId = await resolveSupabaseAuthUserId(authUserId);
-  if (!userId) {
-    return [];
+  if (userId) {
+    const data = await loadDiscoveryJoinRowsForUser(userId);
+    for (const row of data) {
+      const ca = row.community_activities;
+      const activity = Array.isArray(ca) ? ca[0] : ca;
+      if (!activity?.id || activity.kind !== 'activity') {
+        continue;
+      }
+      outById.set(activity.id, {
+        activityId: activity.id,
+        title: activity.title?.trim() || 'Group activity',
+      });
+    }
   }
 
-  const data = await loadDiscoveryJoinRowsForUser(userId);
+  // Fill in groups known only from local storage with remote titles when possible.
+  const missingIds = localJoinedIds.filter((id) => !outById.has(id));
+  if (missingIds.length) {
+    const { data } = await supabase
+      .from('community_activities')
+      .select('id, kind, title')
+      .in('id', missingIds);
 
-  const out: JoinedGroupActivity[] = [];
-  const seen = new Set<string>();
+    const titleById = new Map<string, string>();
+    for (const row of (data ?? []) as { id: string; kind?: string | null; title?: string | null }[]) {
+      if (row.kind !== 'activity') continue;
+      titleById.set(row.id, row.title?.trim() || 'Group activity');
+    }
 
-  for (const row of data) {
-    const ca = row.community_activities;
-    const activity = Array.isArray(ca) ? ca[0] : ca;
-    if (!activity?.id || activity.kind !== 'activity') {
-      continue;
+    for (const id of missingIds) {
+      outById.set(id, {
+        activityId: id,
+        title: titleById.get(id) || 'Group activity',
+      });
     }
-    if (seen.has(activity.id)) {
-      continue;
-    }
-    seen.add(activity.id);
-    out.push({
-      activityId: activity.id,
-      title: activity.title?.trim() || 'Group activity',
-    });
   }
 
-  return out;
+  return Array.from(outById.values());
 }
