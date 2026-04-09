@@ -65,11 +65,9 @@ import {
   appendCustomMapMarker,
   appendBuddyChatMessage,
   appendNotification,
-  hideBuddyChatThread,
-  hideGroupChatThread,
-  loadHiddenBuddyChatPeerUsernames,
-  loadHiddenGroupChatActivityIds,
+  deleteBuddyChatMessage as deleteBuddyChatMessageFromStorage,
   removeCustomMapMarker,
+  removeNotificationById,
   loadJoinedBuddyPostIds,
   loadJoinedBuddyUsernames,
   loadBuddyChatMessages,
@@ -108,10 +106,12 @@ import {
 } from '../lib/discoveryJoins';
 import {
   appendActivityGroupMessage,
+  deleteActivityGroupMessage as deleteGroupChatMessageFromStorage,
   fetchActivityGroupMessages,
   mapRealtimeGroupChatMessage,
 } from '../lib/groupChat';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { ChatMessageBubble } from '../components/ChatMessageBubble';
 import {
   ActivityItem,
   BuddyLikeContact,
@@ -260,6 +260,10 @@ function normalizeUsername(username: string) {
   return username.trim().toLowerCase();
 }
 
+function isSameUsername(left: string, right: string) {
+  return normalizeUsername(left) === normalizeUsername(right);
+}
+
 function getBuddyChatThreadKey(viewerUsername: string, peerUsername: string) {
   return [normalizeUsername(viewerUsername), normalizeUsername(peerUsername)].sort().join('::');
 }
@@ -377,6 +381,15 @@ function mapRealtimeBuddyChatMessage(row: Record<string, unknown>): BuddyChatMes
   };
 }
 
+function getRealtimeChatMessageId(row: Record<string, unknown>) {
+  const clientId = typeof row.client_id === 'string' ? row.client_id.trim() : '';
+  if (clientId) {
+    return clientId;
+  }
+
+  return typeof row.id === 'string' ? row.id.trim() : '';
+}
+
 function formatChatMessageTime(timestamp: number) {
   const then = new Date(timestamp).getTime();
   if (Number.isNaN(then)) return '';
@@ -414,6 +427,44 @@ function createDraftMapLocation(
     lng: coordinate.longitude,
     label: nextLabel?.trim() ? nextLabel : formatCoordinateLabel(coordinate),
   };
+}
+
+async function hydrateDraftMapLocation(
+  coordinate: Coordinate,
+  requestRef: React.MutableRefObject<number>,
+  setDraftLocation: React.Dispatch<React.SetStateAction<DraftMapLocation | null>>,
+  setLocationText: React.Dispatch<React.SetStateAction<string>>,
+): Promise<void> {
+  const requestId = requestRef.current + 1;
+  requestRef.current = requestId;
+
+  const nextDraftLocation = createDraftMapLocation(coordinate);
+  setDraftLocation(nextDraftLocation);
+  setLocationText(nextDraftLocation.label);
+
+  const label = await reverseGeocodeCoordinate(coordinate);
+  if (requestRef.current !== requestId) {
+    return;
+  }
+
+  setDraftLocation((current) => {
+    if (
+      !current ||
+      current.lat !== nextDraftLocation.lat ||
+      current.lng !== nextDraftLocation.lng
+    ) {
+      return current;
+    }
+
+    return {
+      ...current,
+      label,
+    };
+  });
+
+  setLocationText((current) =>
+    current.trim() && current !== nextDraftLocation.label ? current : label,
+  );
 }
 
 function formatTimeFromMinutes(totalMinutes: number) {
@@ -846,6 +897,24 @@ export function BuddyChatNotificationBridge({
           );
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'buddy_chat_messages',
+        },
+        (payload: { old: Record<string, unknown> }) => {
+          if (cancelled) return;
+
+          const removedId = getRealtimeChatMessageId(
+            payload.old as Record<string, unknown>,
+          );
+          if (!removedId) return;
+
+          void removeNotificationById(`notif-chat-${removedId}`);
+        },
+      )
       .subscribe();
 
     return () => {
@@ -940,6 +1009,24 @@ export function GroupChatNotificationBridge({
             `New group message from ${nextMessage.fromUsername}`,
             shortPreview || 'Open the group chat to reply.',
           );
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'activity_group_messages',
+        },
+        (payload: { old: Record<string, unknown> }) => {
+          if (cancelled) return;
+
+          const removedId = getRealtimeChatMessageId(
+            payload.old as Record<string, unknown>,
+          );
+          if (!removedId) return;
+
+          void removeNotificationById(`notif-group-${removedId}`);
         },
       )
       .subscribe();
@@ -1206,6 +1293,14 @@ function FindBuddiesTab({
   const [matchUsernames, setMatchUsernames] = useState<Set<string>>(() => new Set());
   const [incomingSwipeUsernames, setIncomingSwipeUsernames] = useState<Set<string>>(() => new Set());
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const matchedPeerKeys = useMemo(
+    () => new Set(Array.from(matchUsernames).map(normalizeUsername)),
+    [matchUsernames],
+  );
+  const incomingPeerKeys = useMemo(
+    () => new Set(Array.from(incomingSwipeUsernames).map(normalizeUsername)),
+    [incomingSwipeUsernames],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1263,15 +1358,24 @@ function FindBuddiesTab({
     () =>
       filtered.filter(
         (post) =>
-          post.username !== viewerProfile.username &&
+          !isSameUsername(post.username, viewerProfile.username) &&
+          !joinedIds.includes(post.id) &&
+          !matchedPeerKeys.has(normalizeUsername(post.username)) &&
           !passedSwipeIds.has(post.id) &&
           !likedSwipeIds.has(post.id),
       ),
-    [filtered, passedSwipeIds, likedSwipeIds, viewerProfile.username],
+    [
+      filtered,
+      joinedIds,
+      matchedPeerKeys,
+      passedSwipeIds,
+      likedSwipeIds,
+      viewerProfile.username,
+    ],
   );
 
   const handleSwipeComplete = async (post: BuddyPost, direction: 'left' | 'right') => {
-    if (post.username === viewerProfile.username) {
+    if (isSameUsername(post.username, viewerProfile.username)) {
       showAppNotice('Your post', 'You cannot like or pass your own buddy request.');
       return;
     }
@@ -1307,7 +1411,7 @@ function FindBuddiesTab({
   };
 
   const toggleJoin = (post: BuddyPost) => {
-    if (post.username === viewerProfile.username) {
+    if (isSameUsername(post.username, viewerProfile.username)) {
       showAppNotice('Your post', 'You cannot join your own buddy request.');
       return;
     }
@@ -1362,7 +1466,7 @@ function FindBuddiesTab({
               <View style={styles.cardStack}>
                 {filtered.map((post) => {
                   const joined = joinedIds.includes(post.id);
-                  const isOwnPost = post.username === viewerProfile.username;
+                  const isOwnPost = isSameUsername(post.username, viewerProfile.username);
                   const isDeleting = deletingPostId === post.id;
                   return (
                     <Card key={post.id} style={styles.findCard}>
@@ -1401,11 +1505,11 @@ function FindBuddiesTab({
                               ) : null}
                             </View>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                              {incomingSwipeUsernames.has(post.username) ? (
-                                <Badge label="Liked you" variant="outline" />
+                              {incomingPeerKeys.has(normalizeUsername(post.username)) ? (
+                                <Badge label="Interested" variant="outline" />
                               ) : null}
-                              {matchUsernames.has(post.username) ? (
-                                <Badge label="Matched" variant="primary" />
+                              {matchedPeerKeys.has(normalizeUsername(post.username)) ? (
+                                <Badge label="Connected" variant="primary" />
                               ) : null}
                               <Badge
                                 label={formatBuddyDistanceLabel(post, resolvedUserLocation)}
@@ -1545,9 +1649,9 @@ export function BuddyChatTab({
   const [groupThreads, setGroupThreads] = useState<
     { activityId: string; title: string }[]
   >([]);
-  const [hiddenBuddyPeerUsernames, setHiddenBuddyPeerUsernames] = useState<string[]>([]);
-  const [hiddenGroupActivityIds, setHiddenGroupActivityIds] = useState<string[]>([]);
-  const [chatPanel, setChatPanel] = useState<'buddy' | 'group'>('buddy');
+  const [chatPanel, setChatPanel] = useState<'buddy' | 'group'>(() =>
+    focusGroupActivityId?.trim() ? 'group' : 'buddy',
+  );
   const [contactsPhase, setContactsPhase] = useState<'list' | 'chat'>(() =>
     focusGroupActivityId?.trim() || focusPeerUsername?.trim() ? 'chat' : 'list',
   );
@@ -1561,6 +1665,14 @@ export function BuddyChatTab({
   const [draftMessage, setDraftMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [composerHeight, setComposerHeight] = useState(0);
+  const [chatSelectionMode, setChatSelectionMode] = useState(false);
+  const [selectedChatMessageIds, setSelectedChatMessageIds] = useState<string[]>([]);
+  const [isDeletingSelectedMessages, setIsDeletingSelectedMessages] = useState(false);
+  const [showDeleteSelectedMessagesDialog, setShowDeleteSelectedMessagesDialog] = useState(false);
+  const [pendingDeleteSelectedMessageIds, setPendingDeleteSelectedMessageIds] = useState<
+    string[]
+  >([]);
+  const deleteSelectedMessagesLockRef = useRef(false);
   const messagesScrollRef = useRef<ScrollView>(null);
   const insets = useSafeAreaInsets();
   const viewerKey = useMemo(
@@ -1578,14 +1690,17 @@ export function BuddyChatTab({
     () => new Set(unreadGroupActivityIds.map((id) => id.trim()).filter(Boolean)),
     [unreadGroupActivityIds],
   );
-  const hiddenBuddyPeerSet = useMemo(
-    () => new Set(hiddenBuddyPeerUsernames.map(normalizeUsername).filter(Boolean)),
-    [hiddenBuddyPeerUsernames],
-  );
-  const hiddenGroupActivityIdSet = useMemo(
-    () => new Set(hiddenGroupActivityIds.map((id) => id.trim()).filter(Boolean)),
-    [hiddenGroupActivityIds],
-  );
+  const buddyAvatarByPeer = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const contact of buddyContacts) {
+      const key = normalizeUsername(contact.peerUsername);
+      const avatar = contact.peerAvatar?.trim() || '';
+      if (key && avatar && !map.has(key)) {
+        map.set(key, avatar);
+      }
+    }
+    return map;
+  }, [buddyContacts]);
 
   type BuddyChatThreadSummary = {
     peerUsername: string;
@@ -1602,18 +1717,10 @@ export function BuddyChatTab({
     let cancelled = false;
     invalidateDiscoveryJoinsReadCache();
     void (async () => {
-      const [
-        buddyMsgsResult,
-        contactsResult,
-        groupsResult,
-        hiddenBuddyResult,
-        hiddenGroupResult,
-      ] = await Promise.allSettled([
+      const [buddyMsgsResult, contactsResult, groupsResult] = await Promise.allSettled([
         loadBuddyChatMessages(authUserId),
         fetchBuddyLikeContactsMerged(authUserId),
         fetchJoinedGroupActivitiesForChat(authUserId),
-        loadHiddenBuddyChatPeerUsernames(),
-        loadHiddenGroupChatActivityIds(),
       ]);
 
       if (cancelled) return;
@@ -1621,12 +1728,6 @@ export function BuddyChatTab({
       setMessages(buddyMsgsResult.status === 'fulfilled' ? buddyMsgsResult.value : []);
       setBuddyContacts(contactsResult.status === 'fulfilled' ? contactsResult.value : []);
       setGroupThreads(groupsResult.status === 'fulfilled' ? groupsResult.value : []);
-      setHiddenBuddyPeerUsernames(
-        hiddenBuddyResult.status === 'fulfilled' ? hiddenBuddyResult.value : [],
-      );
-      setHiddenGroupActivityIds(
-        hiddenGroupResult.status === 'fulfilled' ? hiddenGroupResult.value : [],
-      );
       setLoading(false);
     })();
     return () => {
@@ -1687,8 +1788,28 @@ export function BuddyChatTab({
               return current;
             }
 
-            return [...current, nextMessage].sort((a, b) => a.createdAt - b.createdAt);
+            return [...current, nextMessage].sort(
+              (a, b) => a.createdAt - b.createdAt,
+            );
           });
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'buddy_chat_messages',
+        },
+        (payload: { old: Record<string, unknown> }) => {
+          if (cancelled) return;
+
+          const removedId = getRealtimeChatMessageId(
+            payload.old as Record<string, unknown>,
+          );
+          if (!removedId) return;
+
+          setMessages((current) => current.filter((message) => message.id !== removedId));
         },
       )
       .subscribe();
@@ -1732,6 +1853,26 @@ export function BuddyChatTab({
           });
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'activity_group_messages',
+        },
+        (payload: { old: Record<string, unknown> }) => {
+          if (cancelled) return;
+
+          const removedId = getRealtimeChatMessageId(
+            payload.old as Record<string, unknown>,
+          );
+          if (!removedId) return;
+
+          setGroupMessages((current) =>
+            current.filter((message) => message.id !== removedId),
+          );
+        },
+      )
       .subscribe();
 
     return () => {
@@ -1743,6 +1884,8 @@ export function BuddyChatTab({
   useEffect(() => {
     const next = focusPeerUsername?.trim();
     if (next) {
+      setChatSelectionMode(false);
+      setSelectedChatMessageIds([]);
       setChatPanel('buddy');
       setBuddyPeer(next);
       setGroupActivityId(null);
@@ -1753,6 +1896,8 @@ export function BuddyChatTab({
   useEffect(() => {
     const next = focusGroupActivityId?.trim();
     if (next) {
+      setChatSelectionMode(false);
+      setSelectedChatMessageIds([]);
       setChatPanel('group');
       setGroupActivityId(next);
       setBuddyPeer(null);
@@ -1844,33 +1989,9 @@ export function BuddyChatTab({
 
   const pendingPeerUsername = buddyPeer?.trim() || focusPeerUsername?.trim() || '';
 
-  const visibleThreads = useMemo<BuddyChatThreadSummary[]>(() => {
-    if (!pendingPeerUsername) {
-      return threadSummaries;
-    }
-
-    const pendingKey = normalizeUsername(pendingPeerUsername);
-    const hasPendingThread = threadSummaries.some(
-      (thread) => normalizeUsername(thread.peerUsername) === pendingKey,
-    );
-
-    if (hasPendingThread) {
-      return threadSummaries;
-    }
-
-    return [
-      {
-        peerUsername: pendingPeerUsername,
-        messages: [],
-        lastActivityAt: 0,
-      },
-      ...threadSummaries,
-    ];
-  }, [pendingPeerUsername, threadSummaries]);
-
   const buddyThreadsWithLikes = useMemo(() => {
     const map = new Map<string, BuddyChatThreadSummary>();
-    for (const t of visibleThreads) {
+    for (const t of threadSummaries) {
       map.set(normalizeUsername(t.peerUsername), t);
     }
     for (const c of buddyContacts) {
@@ -1884,7 +2005,7 @@ export function BuddyChatTab({
       }
     }
     return [...map.values()].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  }, [buddyContacts, visibleThreads]);
+  }, [buddyContacts, threadSummaries]);
 
   const orderedBuddyThreads = useMemo<BuddyChatThreadSummary[]>(() => {
     const pendingKey = normalizeUsername(pendingPeerUsername);
@@ -1914,24 +2035,9 @@ export function BuddyChatTab({
     });
   }, [buddyThreadsWithLikes, pendingPeerUsername, unreadPeerSet]);
 
-  const pendingBuddyKey = normalizeUsername(pendingPeerUsername);
   const pendingGroupActivityKey = focusGroupActivityId?.trim() || '';
-  const visibleBuddyThreads = useMemo(
-    () =>
-      orderedBuddyThreads.filter((thread) => {
-        const key = normalizeUsername(thread.peerUsername);
-        return !hiddenBuddyPeerSet.has(key) || key === pendingBuddyKey;
-      }),
-    [hiddenBuddyPeerSet, orderedBuddyThreads, pendingBuddyKey],
-  );
-  const visibleGroupThreads = useMemo(
-    () =>
-      groupThreads.filter((group) => {
-        const key = group.activityId.trim();
-        return !hiddenGroupActivityIdSet.has(key) || key === pendingGroupActivityKey;
-      }),
-    [groupThreads, hiddenGroupActivityIdSet, pendingGroupActivityKey],
-  );
+  const visibleBuddyThreads = orderedBuddyThreads;
+  const visibleGroupThreads = groupThreads;
 
   const hasAnyConversation =
     visibleBuddyThreads.length > 0 ||
@@ -1947,20 +2053,23 @@ export function BuddyChatTab({
     sortTime: number;
     buddyPeer?: string;
     groupActivityId?: string;
+    avatarUri?: string;
     isUnread: boolean;
   };
 
   const unifiedContacts = useMemo((): UnifiedChatContact[] => {
     const rows: UnifiedChatContact[] = [];
     for (const t of visibleBuddyThreads) {
+      const normalizedPeer = normalizeUsername(t.peerUsername);
       rows.push({
-        key: `b:${normalizeUsername(t.peerUsername)}`,
+        key: `b:${normalizedPeer}`,
         kind: 'buddy',
         title: t.peerUsername,
         subtitle: t.lastMessage?.body?.trim() || 'Direct message',
         sortTime: t.lastActivityAt,
         buddyPeer: t.peerUsername,
-        isUnread: unreadPeerSet.has(normalizeUsername(t.peerUsername)),
+        avatarUri: buddyAvatarByPeer.get(normalizedPeer) || undefined,
+        isUnread: unreadPeerSet.has(normalizedPeer),
       });
     }
     for (const g of visibleGroupThreads) {
@@ -2011,63 +2120,6 @@ export function BuddyChatTab({
     [groupActivityId, groupThreads],
   );
 
-  const deleteBuddyChatHistory = useCallback(
-    async (peerUsername: string) => {
-      const normalizedPeer = normalizeUsername(peerUsername);
-      if (!normalizedPeer) {
-        return;
-      }
-
-      void hideBuddyChatThread(peerUsername);
-      setHiddenBuddyPeerUsernames((current) =>
-        Array.from(new Set([...current.map(normalizeUsername), normalizedPeer])).filter(Boolean),
-      );
-      void markChatNotificationsReadByPeer(peerUsername);
-
-      if (
-        chatPanel === 'buddy' &&
-        normalizeUsername(buddyPeer || '') === normalizedPeer
-      ) {
-        setBuddyPeer(null);
-        setDraftMessage('');
-        setContactsPhase('list');
-      }
-
-      showAppNotice(
-        'Chat deleted',
-        'This conversation was removed from your chat list on this device.',
-      );
-    },
-    [buddyPeer, chatPanel],
-  );
-
-  const deleteGroupChatHistory = useCallback(
-    async (activityId: string) => {
-      const trimmedActivityId = activityId.trim();
-      if (!trimmedActivityId) {
-        return;
-      }
-
-      void hideGroupChatThread(trimmedActivityId);
-      setHiddenGroupActivityIds((current) =>
-        Array.from(new Set([...current, trimmedActivityId])),
-      );
-      void markChatNotificationsReadByActivityId(trimmedActivityId);
-
-      if (chatPanel === 'group' && groupActivityId === trimmedActivityId) {
-        setGroupActivityId(null);
-        setDraftMessage('');
-        setContactsPhase('list');
-      }
-
-      showAppNotice(
-        'Chat deleted',
-        'This group chat was removed from your chat list on this device.',
-      );
-    },
-    [chatPanel, groupActivityId],
-  );
-
   const selectedBuddyThreadMessages = useMemo(() => {
     if (!selectedBuddyThread || chatPanel !== 'buddy') return [];
     const threadKey = getBuddyChatThreadKey(
@@ -2086,6 +2138,128 @@ export function BuddyChatTab({
       .sort((a, b) => a.createdAt - b.createdAt);
   }, [chatPanel, messages, selectedBuddyThread, viewerProfile.username]);
 
+  const currentConversationMessages = useMemo(
+    () =>
+      chatPanel === 'buddy'
+        ? selectedBuddyThreadMessages
+        : chatPanel === 'group'
+          ? groupMessages
+          : [],
+    [chatPanel, groupMessages, selectedBuddyThreadMessages],
+  );
+
+  const selectedConversationMessages = useMemo(
+    () =>
+      currentConversationMessages.filter(
+        (message) =>
+          selectedChatMessageIds.includes(message.id) &&
+          normalizeUsername(message.fromUsername) === viewerKey,
+      ),
+    [currentConversationMessages, selectedChatMessageIds, viewerKey],
+  );
+
+  const selectedConversationMessageCount = selectedConversationMessages.length;
+
+  const clearChatSelection = useCallback(() => {
+    setChatSelectionMode(false);
+    setSelectedChatMessageIds([]);
+  }, []);
+
+  const enterChatSelectionMode = useCallback(() => {
+    setChatSelectionMode(true);
+    setSelectedChatMessageIds([]);
+  }, []);
+
+  const toggleChatMessageSelection = useCallback((messageId: string) => {
+    setSelectedChatMessageIds((current) =>
+      current.includes(messageId)
+        ? current.filter((item) => item !== messageId)
+        : [...current, messageId],
+    );
+  }, []);
+
+  const handleOpenDeleteSelectedChatMessages = useCallback(() => {
+    if (!selectedConversationMessages.length) {
+      showAppNotice(
+        'Select messages',
+        'Tap one or more of your own messages to delete them.',
+      );
+      return;
+    }
+
+    setPendingDeleteSelectedMessageIds(selectedConversationMessages.map((message) => message.id));
+    setShowDeleteSelectedMessagesDialog(true);
+  }, [selectedConversationMessages]);
+
+  const handleDeleteSelectedChatMessages = useCallback(async () => {
+    if (deleteSelectedMessagesLockRef.current || isDeletingSelectedMessages) {
+      return;
+    }
+
+    const idsToDelete = pendingDeleteSelectedMessageIds.filter(Boolean);
+    if (!idsToDelete.length) {
+      return;
+    }
+
+    setShowDeleteSelectedMessagesDialog(false);
+    deleteSelectedMessagesLockRef.current = true;
+    setIsDeletingSelectedMessages(true);
+
+    try {
+      const deletedIds: string[] = [];
+      for (const messageId of idsToDelete) {
+        const ok =
+          chatPanel === 'buddy'
+            ? await deleteBuddyChatMessageFromStorage(messageId, authUserId)
+            : await deleteGroupChatMessageFromStorage(messageId, authUserId);
+        if (ok) {
+          deletedIds.push(messageId);
+        }
+      }
+
+      if (deletedIds.length) {
+        const deletedIdSet = new Set(deletedIds);
+        if (chatPanel === 'buddy') {
+          setMessages((current) =>
+            current.filter((item) => !deletedIdSet.has(item.id)),
+          );
+        } else {
+          setGroupMessages((current) =>
+            current.filter((item) => !deletedIdSet.has(item.id)),
+          );
+        }
+        setSelectedChatMessageIds((current) =>
+          current.filter((id) => !deletedIdSet.has(id)),
+        );
+      }
+
+      if (deletedIds.length !== idsToDelete.length) {
+        showAppNotice(
+          'Could not delete some messages',
+          `${deletedIds.length} of ${idsToDelete.length} message${idsToDelete.length === 1 ? '' : 's'} were deleted. Please try again to remove the rest.`,
+        );
+      } else if (deletedIds.length) {
+        showAppNotice(
+          'Messages deleted',
+          `${deletedIds.length} selected message${deletedIds.length === 1 ? '' : 's'} were removed from this chat.`,
+        );
+        clearChatSelection();
+      }
+
+    } finally {
+      setPendingDeleteSelectedMessageIds([]);
+      deleteSelectedMessagesLockRef.current = false;
+      setIsDeletingSelectedMessages(false);
+    }
+  }, [
+    authUserId,
+    chatPanel,
+    clearChatSelection,
+    isDeletingSelectedMessages,
+    pendingDeleteSelectedMessageIds,
+    selectedConversationMessages.length,
+  ]);
+
   useEffect(() => {
     if (chatPanel === 'buddy') {
       onActivePeerChange?.(selectedBuddyThread?.peerUsername ?? null);
@@ -2097,6 +2271,7 @@ export function BuddyChatTab({
   const chatComposerBottom = Math.max(insets.bottom - 2, 0);
   const showComposer =
     !loading &&
+    !chatSelectionMode &&
     contactsPhase === 'chat' &&
     ((chatPanel === 'buddy' && Boolean(selectedBuddyThread)) ||
       (chatPanel === 'group' && Boolean(groupActivityId)));
@@ -2207,6 +2382,7 @@ export function BuddyChatTab({
   };
 
   const openBuddyChat = (peer: string) => {
+    clearChatSelection();
     setChatPanel('buddy');
     setBuddyPeer(peer);
     setGroupActivityId(null);
@@ -2214,6 +2390,7 @@ export function BuddyChatTab({
   };
 
   const openGroupChat = (activityId: string) => {
+    clearChatSelection();
     setChatPanel('group');
     setGroupActivityId(activityId);
     setBuddyPeer(null);
@@ -2221,6 +2398,7 @@ export function BuddyChatTab({
   };
 
   const backToContacts = () => {
+    clearChatSelection();
     setContactsPhase('list');
   };
 
@@ -2290,51 +2468,32 @@ export function BuddyChatTab({
                         >
                           {row.kind === 'buddy' ? (
                             <Avatar
+                              uri={row.avatarUri}
                               label={row.title}
-                              size={40}
+                              size={44}
                               borderColor={colors.primaryBorder}
                             />
                           ) : (
-                            <Users size={22} color={colors.primary} />
+                            <View style={styles.chatThreadGroupAvatar}>
+                              <Users size={20} color={colors.primary} />
+                            </View>
                           )}
                           <View style={styles.chatThreadMain}>
-                            <Text style={styles.chatThreadName} numberOfLines={2}>
+                            <Text style={styles.chatThreadName} numberOfLines={1}>
                               {row.title}
                             </Text>
                             <Text style={styles.chatThreadPet} numberOfLines={1}>
                               {row.subtitle}
                             </Text>
                           </View>
-                          <View style={styles.chatThreadActions}>
-                            {row.isUnread ? (
-                              <Badge label="Unread" variant="primary" />
-                            ) : null}
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Delete chat history"
-                              onPress={(event) => {
-                                event.stopPropagation();
-                                if (row.kind === 'buddy' && row.buddyPeer) {
-                                  void deleteBuddyChatHistory(row.buddyPeer);
-                                } else if (row.groupActivityId) {
-                                  void deleteGroupChatHistory(row.groupActivityId);
-                                }
-                              }}
-                              style={({ pressed }) => [
-                                styles.chatThreadDeleteButton,
-                                pressed && { opacity: 0.8 },
-                              ]}
-                            >
-                              <Trash2 size={16} color={colors.danger} />
-                            </Pressable>
-                          </View>
+                          {row.isUnread ? <Badge label="Unread" variant="primary" /> : null}
                         </Pressable>
                       );
                     })}
                   </View>
                 ) : (
                   <Text style={styles.chatUnreadSummaryBody}>
-                    Swipe right on buddies or join a group activity in Find.
+                    Connect with buddies or join a group activity in Find.
                   </Text>
                 )}
               </View>
@@ -2342,7 +2501,7 @@ export function BuddyChatTab({
               <View style={styles.chatEmptyStateCard}>
                 <Text style={styles.emptyStateTitle}>No contacts yet</Text>
                 <Text style={styles.emptyStateBody}>
-                  Like buddies (swipe right) or join a group activity in Find.
+                  Connect with buddies (swipe right) or join a group activity in Find.
                 </Text>
                 <AppButton label="Go to Find" onPress={onOpenBuddies} />
               </View>
@@ -2379,32 +2538,34 @@ export function BuddyChatTab({
             >
               {chatBoardTitle}
             </Text>
-            <View style={styles.chatConversationTopBarSide}>
-              {chatPanel === 'buddy' && selectedBuddyThread ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete chat history"
-                  onPress={() => void deleteBuddyChatHistory(selectedBuddyThread.peerUsername)}
-                  style={({ pressed }) => [
-                    styles.chatConversationDeleteButton,
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <Trash2 size={18} color={colors.danger} />
-                </Pressable>
-              ) : chatPanel === 'group' && groupActivityId ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete chat history"
-                  onPress={() => void deleteGroupChatHistory(groupActivityId)}
-                  style={({ pressed }) => [
-                    styles.chatConversationDeleteButton,
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <Trash2 size={18} color={colors.danger} />
-                </Pressable>
-              ) : null}
+            <View style={styles.chatConversationTopBarActions}>
+              {chatSelectionMode ? (
+                <>
+                  <AppButton
+                    label="Cancel"
+                    variant="outline"
+                    size="sm"
+                    onPress={clearChatSelection}
+                    disabled={isDeletingSelectedMessages}
+                  />
+                  {selectedConversationMessageCount > 0 ? (
+                    <AppButton
+                      label={`Delete (${selectedConversationMessageCount})`}
+                      variant="danger"
+                      size="sm"
+                      loading={isDeletingSelectedMessages}
+                      onPress={handleOpenDeleteSelectedChatMessages}
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <AppButton
+                  label="Select"
+                  variant="outline"
+                  size="sm"
+                  onPress={enterChatSelectionMode}
+                />
+              )}
             </View>
           </View>
 
@@ -2430,30 +2591,19 @@ export function BuddyChatTab({
                   const isMine =
                     normalizeUsername(message.fromUsername) === viewerKey;
                   return (
-                    <View
+                    <ChatMessageBubble
                       key={message.id}
-                      style={[
-                        styles.chatBubble,
-                        isMine ? styles.chatBubbleOwn : styles.chatBubblePeer,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chatBubbleText,
-                          isMine ? styles.chatBubbleTextOwn : styles.chatBubbleTextPeer,
-                        ]}
-                      >
-                        {message.body}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.chatBubbleTime,
-                          isMine ? styles.chatBubbleTimeOwn : styles.chatBubbleTimePeer,
-                        ]}
-                      >
-                        {formatChatMessageTime(message.createdAt)}
-                      </Text>
-                    </View>
+                      body={message.body}
+                      timeLabel={formatChatMessageTime(message.createdAt)}
+                      isMine={isMine}
+                      selectable={chatSelectionMode && isMine}
+                      selected={selectedChatMessageIds.includes(message.id)}
+                      onPress={
+                        chatSelectionMode && isMine
+                          ? () => toggleChatMessageSelection(message.id)
+                          : undefined
+                      }
+                    />
                   );
                 })
               ) : (
@@ -2488,34 +2638,20 @@ export function BuddyChatTab({
                   const isMine =
                     normalizeUsername(message.fromUsername) === viewerKey;
                   return (
-                    <View key={message.id} style={styles.chatBubbleGroupWrap}>
-                      <Text style={styles.chatGroupSender} numberOfLines={1}>
-                        {isMine ? 'You' : message.fromUsername}
-                      </Text>
-                      <View
-                        style={[
-                          styles.chatBubble,
-                          isMine ? styles.chatBubbleOwn : styles.chatBubblePeer,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chatBubbleText,
-                            isMine ? styles.chatBubbleTextOwn : styles.chatBubbleTextPeer,
-                          ]}
-                        >
-                          {message.body}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.chatBubbleTime,
-                            isMine ? styles.chatBubbleTimeOwn : styles.chatBubbleTimePeer,
-                          ]}
-                        >
-                          {formatChatMessageTime(message.createdAt)}
-                        </Text>
-                      </View>
-                    </View>
+                    <ChatMessageBubble
+                      key={message.id}
+                      body={message.body}
+                      timeLabel={formatChatMessageTime(message.createdAt)}
+                      isMine={isMine}
+                      senderLabel={isMine ? 'You' : message.fromUsername}
+                      selectable={chatSelectionMode && isMine}
+                      selected={selectedChatMessageIds.includes(message.id)}
+                      onPress={
+                        chatSelectionMode && isMine
+                          ? () => toggleChatMessageSelection(message.id)
+                          : undefined
+                      }
+                    />
                   );
                 })
               ) : (
@@ -2537,6 +2673,48 @@ export function BuddyChatTab({
           )}
         </View>
       )}
+
+      <AppModal
+        visible={showDeleteSelectedMessagesDialog}
+        onClose={() => {
+          if (isDeletingSelectedMessages) {
+            return;
+          }
+          setShowDeleteSelectedMessagesDialog(false);
+          setPendingDeleteSelectedMessageIds([]);
+        }}
+        presentation="center"
+      >
+        <View style={styles.deleteSelectedMessagesDialog}>
+          <Text style={styles.modalDialogTitle}>Delete selected messages?</Text>
+          <Text style={styles.modalDialogSubtitle}>
+            This will remove {pendingDeleteSelectedMessageIds.length} selected
+            message{pendingDeleteSelectedMessageIds.length === 1 ? '' : 's'} from the
+            chat for everyone.
+          </Text>
+          <View style={styles.formActionRow}>
+            <AppButton
+              label="Cancel"
+              variant="outline"
+              fullWidth
+              style={{ flex: 1 }}
+              disabled={isDeletingSelectedMessages}
+              onPress={() => {
+                setShowDeleteSelectedMessagesDialog(false);
+                setPendingDeleteSelectedMessageIds([]);
+              }}
+            />
+            <AppButton
+              label="Delete"
+              variant="danger"
+              fullWidth
+              style={{ flex: 1 }}
+              loading={isDeletingSelectedMessages}
+              onPress={() => void handleDeleteSelectedChatMessages()}
+            />
+          </View>
+        </View>
+      </AppModal>
 
       {!loading && showComposer ? (
         <View
@@ -2645,7 +2823,7 @@ function FindActivitiesTab({
   const visibleItems = filtered.slice(0, visibleCount);
 
   const toggleJoin = (activity: ActivityItem) => {
-    if (activity.organizer === viewerProfile.username) {
+    if (isSameUsername(activity.organizer, viewerProfile.username)) {
       showAppNotice('Your activity', 'You cannot join your own activity.');
       return;
     }
@@ -2711,7 +2889,7 @@ function FindActivitiesTab({
                 key={activity.id}
                 activity={activity}
                 joined={joinedIds.includes(activity.id)}
-                isOwnActivity={activity.organizer === viewerProfile.username}
+                isOwnActivity={isSameUsername(activity.organizer, viewerProfile.username)}
                 resolvedUserLocation={resolvedUserLocation}
                 onJoin={() => toggleJoin(activity)}
                 onViewDetails={() => setSelectedActivity(activity)}
@@ -2844,7 +3022,10 @@ function PostBuddySearchTab({
   const [selectedPhoto, setSelectedPhoto] = useState<string>();
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [preferredAreaPoint, setPreferredAreaPoint] = useState<DraftMapLocation | null>(null);
+  const publishLockRef = useRef(false);
+  const preferredAreaRequestRef = useRef(0);
   const gpsLocation = useGpsLocation();
   const approximateWebLocation = useApproximateWebLocation();
   const galleryImages = useMemo(
@@ -2882,7 +3063,7 @@ function PostBuddySearchTab({
             : 'Flexible distance';
   const daysLabel = selectedDays.length === 7 ? 'Any day' : selectedDays.join('/');
   const walkTimeLabel = walkTime?.replace(/-/g, ' ');
-  const paceLabel = lookingFor === 'any' ? 'Flexible' : 'Matched';
+  const paceLabel = lookingFor === 'any' ? 'Flexible' : 'Preferred';
   const petImage = selectedPhoto || primaryPet?.image || viewerProfile.avatar;
   const petName = primaryPet?.name || 'Your pet';
   const petBreed = primaryPet?.breed || 'Companion pet';
@@ -2891,18 +3072,6 @@ function PostBuddySearchTab({
     setSelectedDays((current) =>
       current.includes(day) ? current.filter((item) => item !== day) : [...current, day],
     );
-  };
-
-  const syncPreferredAreaPoint = (
-    coordinate: Coordinate,
-    options?: { nextLabel?: string; replaceLocationText?: boolean },
-  ) => {
-    const nextPoint = createDraftMapLocation(coordinate, options?.nextLabel);
-    setPreferredAreaPoint(nextPoint);
-    if (options?.replaceLocationText || !location.trim()) {
-      setLocation(nextPoint.label);
-    }
-    return nextPoint;
   };
 
   const handleLocationChange = (nextLocation: string) => {
@@ -2915,34 +3084,13 @@ function PostBuddySearchTab({
     }
   };
 
-  const resolvePreferredAreaLabel = async (
-    coordinate: Coordinate,
-    replaceLocationText = false,
-  ) => {
-    const nextPoint = syncPreferredAreaPoint(coordinate, {
-      replaceLocationText,
-    });
-    const label = await reverseGeocodeCoordinate(coordinate);
-
-    setPreferredAreaPoint((current) => {
-      if (!current || current.lat !== nextPoint.lat || current.lng !== nextPoint.lng) {
-        return current;
-      }
-      return {
-        ...current,
-        label,
-      };
-    });
-
-    setLocation((current) =>
-      current.trim() && !replaceLocationText && current !== nextPoint.label
-        ? current
-        : label,
-    );
-  };
-
   const handlePreferredAreaMapPress = (coordinate: Coordinate) => {
-    void resolvePreferredAreaLabel(coordinate);
+    void hydrateDraftMapLocation(
+      coordinate,
+      preferredAreaRequestRef,
+      setPreferredAreaPoint,
+      setLocation,
+    );
   };
 
   const handleUseCurrentPreferredArea = async () => {
@@ -2959,10 +3107,16 @@ function PostBuddySearchTab({
     }
 
     setShowLocationPicker(false);
-    void resolvePreferredAreaLabel(nextLocation, true);
+    void hydrateDraftMapLocation(
+      nextLocation,
+      preferredAreaRequestRef,
+      setPreferredAreaPoint,
+      setLocation,
+    );
   };
 
   const resetForm = () => {
+    preferredAreaRequestRef.current += 1;
     setTitle('');
     setAbout('');
     setLocation('');
@@ -3042,22 +3196,34 @@ function PostBuddySearchTab({
       return;
     }
 
-    if (isSupabaseConfigured) {
-      const result = await insertCommunityDiscoveryPostToSupabase(
-        buildSupabasePayload('published'),
-        authUserId,
-      );
-      if (!result.ok) {
-        showAppNotice('Could not publish buddy search', result.message);
-        return;
-      }
-      onPost(buildBuddyPost(result.id, 'Just now'));
-      resetForm();
+    if (publishLockRef.current) {
       return;
     }
 
-    onPost(buildBuddyPost(`buddy-${Date.now()}`, 'Just now'));
-    resetForm();
+    publishLockRef.current = true;
+    setIsPublishing(true);
+
+    try {
+      let nextPost = buildBuddyPost(`buddy-${Date.now()}`, 'Just now');
+
+      if (isSupabaseConfigured) {
+        const result = await insertCommunityDiscoveryPostToSupabase(
+          buildSupabasePayload('published'),
+          authUserId,
+        );
+        if (!result.ok) {
+          showAppNotice('Could not publish buddy search', result.message);
+          return;
+        }
+        nextPost = buildBuddyPost(result.id, 'Just now');
+      }
+
+      onPost(nextPost);
+      resetForm();
+    } finally {
+      publishLockRef.current = false;
+      setIsPublishing(false);
+    }
   };
 
   const handlePickPhotoFromDevice = async () => {
@@ -3068,6 +3234,10 @@ function PostBuddySearchTab({
   };
 
   const handleSaveDraft = async () => {
+    if (publishLockRef.current) {
+      return;
+    }
+
     if (isSupabaseConfigured) {
       const result = await insertCommunityDiscoveryPostToSupabase(
         buildSupabasePayload('draft'),
@@ -3253,13 +3423,15 @@ function PostBuddySearchTab({
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
+            disabled={isPublishing}
             onPress={() => void handleSaveDraft()}
           />
           <AppButton
-            label="Post Buddy Search"
+            label={isPublishing ? 'Posting...' : 'Post Buddy Search'}
             fullWidth
             style={{ flex: 1 }}
-            onPress={handlePublish}
+            loading={isPublishing}
+            onPress={() => void handlePublish()}
           />
         </View>
       </Card>
@@ -3388,7 +3560,10 @@ function PostActivityTab({
   const [selectedPhoto, setSelectedPhoto] = useState<string>();
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [meetingPoint, setMeetingPoint] = useState<DraftMapLocation | null>(null);
+  const publishLockRef = useRef(false);
+  const meetingPointRequestRef = useRef(0);
   const gpsLocation = useGpsLocation();
   const approximateWebLocation = useApproximateWebLocation();
   const galleryImages = useMemo(
@@ -3406,23 +3581,6 @@ function PostActivityTab({
       }
     : null;
 
-  const syncMeetingPoint = (
-    coordinate: Coordinate,
-    options?: { nextLabel?: string; replaceLocationText?: boolean },
-  ) => {
-    const nextMeetingPoint = createDraftMapLocation(
-      coordinate,
-      options?.nextLabel,
-    );
-    setMeetingPoint(nextMeetingPoint);
-
-    if (options?.replaceLocationText || !location.trim()) {
-      setLocation(nextMeetingPoint.label);
-    }
-
-    return nextMeetingPoint;
-  };
-
   const handleLocationChange = (nextLocation: string) => {
     setLocation(nextLocation);
     if (
@@ -3433,39 +3591,13 @@ function PostActivityTab({
     }
   };
 
-  const resolveMeetingPointLabel = async (
-    coordinate: Coordinate,
-    replaceLocationText = false,
-  ) => {
-    const nextMeetingPoint = syncMeetingPoint(coordinate, {
-      replaceLocationText,
-    });
-    const label = await reverseGeocodeCoordinate(coordinate);
-
-    setMeetingPoint((current) => {
-      if (
-        !current ||
-        current.lat !== nextMeetingPoint.lat ||
-        current.lng !== nextMeetingPoint.lng
-      ) {
-        return current;
-      }
-
-      return {
-        ...current,
-        label,
-      };
-    });
-
-    setLocation((current) =>
-      current.trim() && !replaceLocationText && current !== nextMeetingPoint.label
-        ? current
-        : label,
-    );
-  };
-
   const handleEventMapPress = (coordinate: Coordinate) => {
-    void resolveMeetingPointLabel(coordinate);
+    void hydrateDraftMapLocation(
+      coordinate,
+      meetingPointRequestRef,
+      setMeetingPoint,
+      setLocation,
+    );
   };
 
   const handleUseCurrentMeetingPoint = async () => {
@@ -3485,7 +3617,12 @@ function PostActivityTab({
     }
 
     setShowLocationPicker(false);
-    void resolveMeetingPointLabel(nextLocation, true);
+    void hydrateDraftMapLocation(
+      nextLocation,
+      meetingPointRequestRef,
+      setMeetingPoint,
+      setLocation,
+    );
   };
 
   const resetForm = () => {
@@ -3502,6 +3639,7 @@ function PostActivityTab({
     setRequirements(undefined);
     setSelectedPhoto(undefined);
     setMeetingPoint(null);
+    meetingPointRequestRef.current += 1;
   };
 
   const buildSupabasePayload = (status: 'draft' | 'published') => ({
@@ -3537,6 +3675,10 @@ function PostActivityTab({
   };
 
   const handleSaveDraft = async () => {
+    if (publishLockRef.current) {
+      return;
+    }
+
     if (isSupabaseConfigured) {
       const result = await insertCommunityDiscoveryPostToSupabase(
         buildSupabasePayload('draft'),
@@ -3572,42 +3714,54 @@ function PostActivityTab({
       return;
     }
 
-    let nextId = `activity-${Date.now()}`;
-
-    if (isSupabaseConfigured) {
-      const result = await insertCommunityDiscoveryPostToSupabase(
-        buildSupabasePayload('published'),
-        authUserId,
-      );
-      if (!result.ok) {
-        showAppNotice('Could not publish activity', result.message);
-        return;
-      }
-      nextId = result.id;
+    if (publishLockRef.current) {
+      return;
     }
 
-    const maxParsed = Number.parseInt(maxParticipants, 10);
-    const maxVal = Number.isFinite(maxParsed) && maxParsed > 0 ? maxParsed : 20;
+    publishLockRef.current = true;
+    setIsPublishing(true);
 
-    onPublish({
-      id: nextId,
-      title: title.trim(),
-      type: activityType.replace(/-/g, ' '),
-      organizer: viewerProfile.username,
-      organizerAvatar: viewerProfile.avatar,
-      date: date.trim(),
-      time: time.trim(),
-      location: location.trim(),
-      description: description.trim(),
-      maxParticipants: maxVal,
-      currentParticipants: 1,
-      petRequirement: requirements ? requirements.replace(/-/g, ' ') : 'All pets welcome',
-      distance: meetingPoint ? 'Map pinned' : 'New',
-      latitude: meetingPoint?.lat ?? null,
-      longitude: meetingPoint?.lng ?? null,
-      image: selectedPhoto,
-    });
-    resetForm();
+    try {
+      let nextId = `activity-${Date.now()}`;
+
+      if (isSupabaseConfigured) {
+        const result = await insertCommunityDiscoveryPostToSupabase(
+          buildSupabasePayload('published'),
+          authUserId,
+        );
+        if (!result.ok) {
+          showAppNotice('Could not publish activity', result.message);
+          return;
+        }
+        nextId = result.id;
+      }
+
+      const maxParsed = Number.parseInt(maxParticipants, 10);
+      const maxVal = Number.isFinite(maxParsed) && maxParsed > 0 ? maxParsed : 20;
+
+      onPublish({
+        id: nextId,
+        title: title.trim(),
+        type: activityType.replace(/-/g, ' '),
+        organizer: viewerProfile.username,
+        organizerAvatar: viewerProfile.avatar,
+        date: date.trim(),
+        time: time.trim(),
+        location: location.trim(),
+        description: description.trim(),
+        maxParticipants: maxVal,
+        currentParticipants: 1,
+        petRequirement: requirements ? requirements.replace(/-/g, ' ') : 'All pets welcome',
+        distance: meetingPoint ? 'Map pinned' : 'New',
+        latitude: meetingPoint?.lat ?? null,
+        longitude: meetingPoint?.lng ?? null,
+        image: selectedPhoto,
+      });
+      resetForm();
+    } finally {
+      publishLockRef.current = false;
+      setIsPublishing(false);
+    }
   };
 
   return (
@@ -3743,12 +3897,14 @@ function PostActivityTab({
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
+            disabled={isPublishing}
             onPress={() => void handleSaveDraft()}
           />
           <AppButton
-            label="Publish Activity"
+            label={isPublishing ? 'Publishing...' : 'Publish Activity'}
             fullWidth
             style={{ flex: 1 }}
+            loading={isPublishing}
             onPress={() => void handlePublish()}
           />
         </View>
@@ -4135,6 +4291,7 @@ export function PetFriendlyMap({
   const [draftCoordinates, setDraftCoordinates] = useState<DraftMapLocation | null>(
     null,
   );
+  const draftLocationRequestRef = useRef(0);
   const gpsLocation = useGpsLocation();
   const approximateWebLocation = useApproximateWebLocation();
 
@@ -4226,6 +4383,7 @@ export function PetFriendlyMap({
     gpsLocation.currentLocation ?? approximateWebLocation.approximateLocation;
 
   const resetLocationDraft = () => {
+    draftLocationRequestRef.current += 1;
     setPlaceType(undefined);
     setPlaceName('');
     setAddress('');
@@ -4252,35 +4410,12 @@ export function PetFriendlyMap({
   };
 
   const handleDraftMapPress = (coordinate: Coordinate) => {
-    const nextDraft = {
-      lat: coordinate.latitude,
-      lng: coordinate.longitude,
-      label: formatCoordinateLabel(coordinate),
-    };
-
-    setDraftCoordinates(nextDraft);
-    setAddress((current) => (current.trim() ? current : nextDraft.label));
-
-    void reverseGeocodeCoordinate(coordinate).then((label) => {
-      setDraftCoordinates((current) => {
-        if (
-          !current ||
-          current.lat !== nextDraft.lat ||
-          current.lng !== nextDraft.lng
-        ) {
-          return current;
-        }
-
-        return {
-          ...current,
-          label,
-        };
-      });
-
-      setAddress((current) =>
-        current.trim() && current !== nextDraft.label ? current : label,
-      );
-    });
+    void hydrateDraftMapLocation(
+      coordinate,
+      draftLocationRequestRef,
+      setDraftCoordinates,
+      setAddress,
+    );
   };
 
   const handleUseCurrentDraftLocation = async () => {
@@ -4300,7 +4435,12 @@ export function PetFriendlyMap({
     }
 
     setShowLocationPicker(false);
-    handleDraftMapPress(nextLocation);
+    void hydrateDraftMapLocation(
+      nextLocation,
+      draftLocationRequestRef,
+      setDraftCoordinates,
+      setAddress,
+    );
   };
 
   const handleAddLocation = async () => {
@@ -5160,68 +5300,37 @@ const styles = StyleSheet.create({
   chatThreadListSection: {
     gap: spacing.sm,
   },
-  chatUnreadSummaryCard: {
-    padding: spacing.md,
-    gap: spacing.sm,
-    backgroundColor: '#F7F9FF',
-    borderColor: colors.primaryBorder,
-  },
-  chatUnreadSummaryHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  chatUnreadSummaryTitle: {
-    ...typography.bodyStrong,
-    color: colors.text,
-  },
   chatUnreadSummaryBody: {
     ...typography.caption,
     color: colors.textMuted,
     marginTop: 2,
-  },
-  chatUnreadSummaryChips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
   chatThreadRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.md,
     paddingVertical: spacing.md,
-    paddingHorizontal: 0,
+    paddingHorizontal: spacing.lg,
   },
   chatThreadRowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
   chatThreadRowPressed: {
-    opacity: 0.88,
+    backgroundColor: colors.primarySoft,
   },
   chatThreadMain: {
     flex: 1,
     minWidth: 0,
-  },
-  chatThreadActions: {
-    alignItems: 'flex-end',
-    gap: 4,
-    marginLeft: spacing.xs,
-  },
-  chatThreadDeleteButton: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.dangerSoft,
   },
   chatScreenContent: {
     paddingBottom: spacing.xl,
   },
   chatSection: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingHorizontal: 0,
+    paddingTop: spacing.sm,
     gap: spacing.md,
   },
   chatComposerDock: {
@@ -5246,6 +5355,16 @@ const styles = StyleSheet.create({
   chatThreadName: {
     ...typography.bodyStrong,
     color: colors.text,
+  },
+  chatThreadGroupAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chatThreadPet: {
     ...typography.caption,
@@ -5315,13 +5434,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chatConversationDeleteButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.pill,
+  chatConversationTopBarActions: {
+    minWidth: 44,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.dangerSoft,
+    justifyContent: 'flex-end',
+    gap: spacing.xs,
+    paddingRight: spacing.xs,
+  },
+  deleteSelectedMessagesDialog: {
+    gap: spacing.sm,
   },
   chatConversationTopBarTitle: {
     flex: 1,
@@ -5344,48 +5466,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xl,
     paddingBottom: spacing.lg,
     paddingHorizontal: spacing.sm,
-  },
-  chatBubble: {
-    maxWidth: '88%',
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: 4,
-  },
-  chatBubbleOwn: {
-    alignSelf: 'flex-end',
-    backgroundColor: colors.primary,
-  },
-  chatBubblePeer: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.surfaceMuted,
-  },
-  chatBubbleText: {
-    ...typography.body,
-  },
-  chatBubbleTextOwn: {
-    color: colors.white,
-  },
-  chatBubbleTextPeer: {
-    color: colors.text,
-  },
-  chatBubbleTime: {
-    ...typography.caption,
-  },
-  chatBubbleTimeOwn: {
-    color: '#E8EEFF',
-  },
-  chatBubbleTimePeer: {
-    color: colors.textMuted,
-  },
-  chatBubbleGroupWrap: {
-    marginBottom: spacing.sm,
-    gap: 4,
-  },
-  chatGroupSender: {
-    ...typography.caption,
-    color: colors.textMuted,
-    paddingHorizontal: 2,
   },
   chatComposer: {
     flexDirection: 'row',

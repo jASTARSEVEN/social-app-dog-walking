@@ -14,6 +14,43 @@ export function showAppNotice(title: string, message: string) {
   Alert.alert(title, message);
 }
 
+export function confirmAppAction({
+  title,
+  message,
+  confirmLabel = 'Delete',
+  cancelLabel = 'Cancel',
+  destructive = false,
+}: {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+}): Promise<boolean> {
+  if (isWeb()) {
+    if (typeof window === 'undefined' || typeof window.confirm !== 'function') {
+      return Promise.resolve(false);
+    }
+
+    return Promise.resolve(window.confirm(`${title}\n\n${message}`));
+  }
+
+  return new Promise((resolve) => {
+    Alert.alert(title, message, [
+      {
+        text: cancelLabel,
+        style: 'cancel',
+        onPress: () => resolve(false),
+      },
+      {
+        text: confirmLabel,
+        style: destructive ? 'destructive' : 'default',
+        onPress: () => resolve(true),
+      },
+    ]);
+  });
+}
+
 export async function copyTextToClipboard(text: string, label = 'Copied') {
   try {
     if (

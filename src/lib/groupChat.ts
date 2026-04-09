@@ -26,6 +26,54 @@ function rowToMessage(row: GroupMsgRow): GroupChatMessage {
   };
 }
 
+async function resolveGroupChatSenderUsername(
+  senderUserId: string,
+  fallbackUsername: string,
+): Promise<string> {
+  const { data: senderRow } = await supabase
+    .from('users')
+    .select('username')
+    .eq('id', senderUserId)
+    .maybeSingle();
+
+  return typeof senderRow?.username === 'string' && senderRow.username.trim()
+    ? senderRow.username.trim()
+    : fallbackUsername.trim() || 'user';
+}
+
+async function fetchActivityGroupMessagesDirect(
+  activityId: string,
+  authUserId?: string | null,
+): Promise<GroupChatMessage[]> {
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+  if (!userId) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from('activity_group_messages')
+    .select(
+      `
+      id,
+      client_id,
+      activity_id,
+      sender_user_id,
+      sender_username,
+      body,
+      created_at
+    `,
+    )
+    .eq('activity_id', activityId)
+    .order('created_at', { ascending: true })
+    .limit(400);
+
+  if (error) {
+    return [];
+  }
+
+  return ((data ?? []) as GroupMsgRow[]).map(rowToMessage);
+}
+
 export async function fetchActivityGroupMessages(
   activityId: string,
   authUserId?: string | null,
@@ -50,7 +98,7 @@ export async function fetchActivityGroupMessages(
 
   if (error) {
     if (isMissingSupabaseRelationError(error)) {
-      return [];
+      return fetchActivityGroupMessagesDirect(trimmed, authUserId);
     }
     return [];
   }
@@ -81,16 +129,10 @@ export async function appendActivityGroupMessage(
     return false;
   }
 
-  const { data: senderRow } = await supabase
-    .from('users')
-    .select('username')
-    .eq('id', senderUserId)
-    .maybeSingle();
-
-  const senderUsername =
-    typeof senderRow?.username === 'string' && senderRow.username.trim()
-      ? senderRow.username.trim()
-      : message.fromUsername.trim();
+  const senderUsername = await resolveGroupChatSenderUsername(
+    senderUserId,
+    message.fromUsername,
+  );
 
   const { error, data } = await supabase.rpc('insert_activity_group_message', {
     p_client_id: message.id,
@@ -100,11 +142,60 @@ export async function appendActivityGroupMessage(
     p_created_at: new Date(message.createdAt).toISOString(),
   });
 
-  if (error && isMissingSupabaseRelationError(error)) {
+  if (error) {
+    if (isMissingSupabaseRelationError(error)) {
+      const { error: insertError } = await supabase
+        .from('activity_group_messages')
+        .insert({
+          client_id: message.id,
+          activity_id: activityId,
+          sender_user_id: senderUserId,
+          sender_username: senderUsername,
+          body,
+          created_at: new Date(message.createdAt).toISOString(),
+        });
+
+      return !insertError;
+    }
+
     return false;
   }
 
   return !error && data === true;
+}
+
+export async function deleteActivityGroupMessage(
+  messageId: string,
+  authUserId?: string | null,
+): Promise<boolean> {
+  if (!isSupabaseConfigured) {
+    return false;
+  }
+
+  const senderUserId = await resolveSupabaseAuthUserId(authUserId);
+  if (!senderUserId) {
+    return false;
+  }
+
+  const trimmedId = messageId.trim();
+  if (!trimmedId) {
+    return false;
+  }
+
+  const { error } = await supabase
+    .from('activity_group_messages')
+    .delete()
+    .eq('client_id', trimmedId)
+    .eq('sender_user_id', senderUserId);
+
+  if (error) {
+    if (isMissingSupabaseRelationError(error)) {
+      return false;
+    }
+    return false;
+  }
+
+  return true;
 }
 
 export function mapRealtimeGroupChatMessage(

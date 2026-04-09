@@ -8,13 +8,17 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Dog, Heart, MapPin, X } from 'lucide-react-native';
+import { Dog, MapPin, MessageCircle, X } from 'lucide-react-native';
 import { BuddyPost } from '../types';
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { AppButton, Avatar, Badge } from '../ui';
 
 const SWIPE_THRESHOLD = 100;
 const { width: SCREEN_W } = Dimensions.get('window');
+
+function normalizeUsername(username: string) {
+  return username.trim().toLowerCase();
+}
 
 export function SwipeBuddyDeck({
   posts,
@@ -37,13 +41,13 @@ export function SwipeBuddyDeck({
     outputRange: ['-9deg', '0deg', '9deg'],
   });
 
-  const likeOpacity = translateX.interpolate({
+  const connectOpacity = translateX.interpolate({
     inputRange: [40, 120],
     outputRange: [0, 1],
     extrapolate: 'clamp',
   });
 
-  const passOpacity = translateX.interpolate({
+  const skipOpacity = translateX.interpolate({
     inputRange: [-120, -40],
     outputRange: [1, 0],
     extrapolate: 'clamp',
@@ -109,7 +113,7 @@ export function SwipeBuddyDeck({
   return (
     <View style={styles.wrap}>
       <Text style={styles.hint}>
-        Swipe right to like and open chat, or tap Chat on the buddy card
+        Swipe right to connect and open chat, or tap Chat on the buddy card
       </Text>
       <View style={styles.cardShell}>
         <Animated.View
@@ -123,17 +127,17 @@ export function SwipeBuddyDeck({
           {...panResponder.panHandlers}
         >
           <View style={styles.labelsRow}>
-            <Animated.View style={[styles.nopeLabel, { opacity: passOpacity }]}>
-              <Text style={styles.nopeLabelText}>PASS</Text>
+            <Animated.View style={[styles.nopeLabel, { opacity: skipOpacity }]}>
+              <Text style={styles.nopeLabelText}>SKIP</Text>
             </Animated.View>
-            <Animated.View style={[styles.likeLabel, { opacity: likeOpacity }]}>
-              <Text style={styles.likeLabelText}>LIKE</Text>
+            <Animated.View style={[styles.likeLabel, { opacity: connectOpacity }]}>
+              <Text style={styles.likeLabelText}>CONNECT</Text>
             </Animated.View>
           </View>
 
           <View style={styles.splitRow}>
             <View style={styles.splitLeft}>
-              <Text style={styles.splitEyebrow}>Person</Text>
+              <Text style={styles.splitEyebrow}>Buddy</Text>
               <Avatar uri={top.userAvatar} label={top.username} size={88} borderColor={colors.primaryBorder} />
               <Text style={styles.personName} numberOfLines={1}>
                 {top.username}
@@ -141,7 +145,7 @@ export function SwipeBuddyDeck({
             </View>
             <View style={styles.splitDivider} />
             <View style={styles.splitRight}>
-              <Text style={styles.splitEyebrow}>Dog</Text>
+              <Text style={styles.splitEyebrow}>Pet</Text>
               <View style={styles.petImageWrap}>
                 {petUri ? (
                   <Image source={{ uri: petUri }} style={styles.petImage} resizeMode="cover" />
@@ -161,8 +165,8 @@ export function SwipeBuddyDeck({
           </View>
 
           <View style={styles.metaRow}>
-            {incomingUsernames.has(top.username) ? (
-              <Badge label="Liked you" variant="outline" />
+            {incomingUsernames.has(normalizeUsername(top.username)) ? (
+              <Badge label="Interested" variant="outline" />
             ) : (
               <View style={{ width: 1 }} />
             )}
@@ -182,15 +186,15 @@ export function SwipeBuddyDeck({
 
       <View style={styles.actions}>
         <AppButton
-          label="Pass"
+          label="Skip"
           variant="outline"
           icon={<X size={18} color={colors.text} />}
           style={styles.actionBtn}
           onPress={() => animateOff('left')}
         />
         <AppButton
-          label="Like"
-          icon={<Heart size={18} color={colors.white} />}
+          label="Connect"
+          icon={<MessageCircle size={18} color={colors.white} />}
           style={styles.actionBtn}
           onPress={() => animateOff('right')}
         />
@@ -247,30 +251,34 @@ const styles = StyleSheet.create({
     pointerEvents: 'none',
   },
   nopeLabel: {
-    borderWidth: 3,
-    borderColor: colors.danger,
-    borderRadius: radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    transform: [{ rotate: '-12deg' }],
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.white,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    transform: [{ rotate: '-8deg' }],
   },
   nopeLabelText: {
-    fontWeight: '800',
-    color: colors.danger,
-    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textMuted,
+    fontSize: 14,
+    letterSpacing: 0.4,
   },
   likeLabel: {
-    borderWidth: 3,
-    borderColor: colors.success,
-    borderRadius: radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    transform: [{ rotate: '12deg' }],
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    transform: [{ rotate: '8deg' }],
   },
   likeLabelText: {
-    fontWeight: '800',
-    color: colors.success,
-    fontSize: 18,
+    fontWeight: '700',
+    color: colors.primary,
+    fontSize: 14,
+    letterSpacing: 0.4,
   },
   splitRow: {
     flexDirection: 'row',

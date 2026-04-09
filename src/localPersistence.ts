@@ -27,8 +27,6 @@ const JOINED_ACTIVITY_POST_IDS_KEY = 'pawchio_joined_activity_post_ids';
 const BUDDY_LIKE_CONTACTS_KEY = 'pawchio_buddy_like_contacts_v1';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
 const READ_CHAT_NOTIFICATION_IDS_KEY = 'pawchio_read_chat_notification_ids';
-const HIDDEN_BUDDY_CHAT_PEERS_KEY = 'pawchio_hidden_buddy_chat_peers';
-const HIDDEN_GROUP_CHAT_ACTIVITY_IDS_KEY = 'pawchio_hidden_group_chat_activity_ids';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
 const SWIPE_PASSED_POST_IDS_KEY = 'pawchio_swipe_passed_post_ids';
 const SWIPE_LIKED_POST_IDS_KEY = 'pawchio_swipe_liked_post_ids';
@@ -547,45 +545,32 @@ export async function loadReadChatNotificationIds(): Promise<string[]> {
   return readJson<string[]>(READ_CHAT_NOTIFICATION_IDS_KEY, []);
 }
 
-function normalizeStoredUsername(username: string): string {
-  return username.trim().toLowerCase();
-}
-
-export async function loadHiddenBuddyChatPeerUsernames(): Promise<string[]> {
-  return readJson<string[]>(HIDDEN_BUDDY_CHAT_PEERS_KEY, []);
-}
-
-export async function hideBuddyChatThread(peerUsername: string): Promise<string[]> {
-  const normalizedPeer = normalizeStoredUsername(peerUsername);
-  if (!normalizedPeer) {
-    return loadHiddenBuddyChatPeerUsernames();
+export async function removeNotificationById(notificationId: string): Promise<number> {
+  const trimmedId = notificationId.trim();
+  if (!trimmedId) {
+    return 0;
   }
 
-  const current = await loadHiddenBuddyChatPeerUsernames();
-  const next = Array.from(
-    new Set([...current.map(normalizeStoredUsername), normalizedPeer]),
-  ).filter(Boolean);
-  await AsyncStorage.setItem(HIDDEN_BUDDY_CHAT_PEERS_KEY, JSON.stringify(next));
-  return next;
-}
+  const [notifications, readIds] = await Promise.all([
+    loadNotifications(),
+    loadReadChatNotificationIds(),
+  ]);
 
-export async function loadHiddenGroupChatActivityIds(): Promise<string[]> {
-  return readJson<string[]>(HIDDEN_GROUP_CHAT_ACTIVITY_IDS_KEY, []);
-}
+  const nextNotifications = notifications.filter((item) => item.id !== trimmedId);
+  const nextReadIds = readIds.filter((id) => id !== trimmedId);
+  const changed =
+    nextNotifications.length !== notifications.length || nextReadIds.length !== readIds.length;
 
-export async function hideGroupChatThread(activityId: string): Promise<string[]> {
-  const trimmed = activityId.trim();
-  if (!trimmed) {
-    return loadHiddenGroupChatActivityIds();
+  if (!changed) {
+    return 0;
   }
 
-  const current = await loadHiddenGroupChatActivityIds();
-  const next = Array.from(new Set([...current, trimmed]));
-  await AsyncStorage.setItem(
-    HIDDEN_GROUP_CHAT_ACTIVITY_IDS_KEY,
-    JSON.stringify(next),
-  );
-  return next;
+  await Promise.all([
+    AsyncStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(nextNotifications)),
+    AsyncStorage.setItem(READ_CHAT_NOTIFICATION_IDS_KEY, JSON.stringify(nextReadIds)),
+  ]);
+  emitNotificationChanges();
+  return notifications.length - nextNotifications.length;
 }
 
 export async function markChatNotificationsReadByPeer(
@@ -930,6 +915,44 @@ async function insertBuddyChatMessageToSupabase(
   }
 
   return true;
+}
+
+async function deleteBuddyChatMessageFromSupabase(
+  messageId: string,
+  authUserId?: string | null,
+): Promise<boolean> {
+  if (!isSupabaseConfigured) {
+    return false;
+  }
+
+  const senderUserId = await resolveSupabaseAuthUserId(authUserId);
+  if (!senderUserId) {
+    return false;
+  }
+
+  const trimmedId = messageId.trim();
+  if (!trimmedId) {
+    return false;
+  }
+
+  const { error } = await supabase
+    .from('buddy_chat_messages')
+    .delete()
+    .eq('client_id', trimmedId)
+    .eq('sender_user_id', senderUserId);
+
+  return !error;
+}
+
+export async function deleteBuddyChatMessage(
+  messageId: string,
+  authUserId?: string | null,
+): Promise<boolean> {
+  if (!isSupabaseConfigured) {
+    return false;
+  }
+
+  return deleteBuddyChatMessageFromSupabase(messageId, authUserId);
 }
 
 async function appendSwipeMatchRecord(post: BuddyPost): Promise<void> {

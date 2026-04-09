@@ -61,5 +61,11 @@ create policy "activity_group_messages_insert_participants"
               and dj.user_id = auth.uid()
           )
         )
-    )
+      )
   );
+
+create policy "activity_group_messages_delete_own"
+  on public.activity_group_messages
+  for delete
+  to authenticated
+  using (auth.uid() = sender_user_id);

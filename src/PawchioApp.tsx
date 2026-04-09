@@ -74,7 +74,7 @@ function isPostOwnedByCurrentUser(
     return post.authorUserId === authUserId;
   }
 
-  return post.username === username;
+  return normalizeUsername(post.username) === normalizeUsername(username);
 }
 
 export default function PawchioApp() {

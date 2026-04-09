@@ -1,6 +1,8 @@
 import React, { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
+  Easing,
   Image,
   KeyboardTypeOptions,
   Modal,
@@ -28,13 +30,14 @@ import Svg, {
   Defs,
   Line,
   LinearGradient as SvgLinearGradient,
+  G,
   Path,
   Rect,
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { colors, gradients, layout, radius, shadows, spacing, typography } from './theme';
+import { colors, gradients, layout, platform, radius, shadows, spacing, typography } from './theme';
 import { ChartPoint } from './types';
 import { subscribeAppNotice, type AppNoticePayload } from './noticeBus';
 
@@ -69,20 +72,194 @@ export function AppRoot({
     <SafeAreaProvider>
       <SafeAreaView style={styles.root} edges={['top']}>
         <LinearGradient colors={gradients.appShell} style={styles.rootGradient}>
-        <View style={styles.phoneFrame}>
-          {children}
-          {notice ? (
-            <View style={styles.noticeToast} pointerEvents="box-none">
-              <View style={styles.noticeCard}>
-                <Text style={styles.noticeTitle}>{notice.title}</Text>
-                <Text style={styles.noticeMessage}>{notice.message}</Text>
+          {!platform.isWeb ? <AmbientBackdrop /> : null}
+          <View style={styles.phoneFrame}>
+            {children}
+            {notice ? (
+              <View style={styles.noticeToast} pointerEvents="box-none">
+                <View style={styles.noticeCard}>
+                  <Text style={styles.noticeTitle}>{notice.title}</Text>
+                  <Text style={styles.noticeMessage}>{notice.message}</Text>
+                </View>
               </View>
-            </View>
-          ) : null}
-        </View>
+            ) : null}
+          </View>
         </LinearGradient>
       </SafeAreaView>
     </SafeAreaProvider>
+  );
+}
+
+function AmbientBackdrop() {
+  const primaryDrift = useRef(new Animated.Value(0)).current;
+  const warmDrift = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const primaryLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(primaryDrift, {
+          toValue: 1,
+          duration: 12000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(primaryDrift, {
+          toValue: 0,
+          duration: 12000,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const warmLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(warmDrift, {
+          toValue: 1,
+          duration: 14500,
+          useNativeDriver: true,
+        }),
+        Animated.timing(warmDrift, {
+          toValue: 0,
+          duration: 14500,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 5200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 5200,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    primaryLoop.start();
+    warmLoop.start();
+    pulseLoop.start();
+
+    return () => {
+      primaryLoop.stop();
+      warmLoop.stop();
+      pulseLoop.stop();
+    };
+  }, [primaryDrift, pulse, warmDrift]);
+
+  return (
+    <View pointerEvents="none" style={styles.ambientBackdrop}>
+      <Animated.View
+        style={[
+          styles.ambientOrb,
+          styles.ambientOrbPrimary,
+          {
+            opacity: pulse.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.38, 0.64],
+            }),
+            transform: [
+              {
+                translateX: primaryDrift.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-24, 18],
+                }),
+              },
+              {
+                translateY: primaryDrift.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-10, 16],
+                }),
+              },
+              {
+                scale: pulse.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.96, 1.04],
+                }),
+              },
+            ],
+          },
+        ]}
+      />
+      <Animated.View
+        style={[
+          styles.ambientOrb,
+          styles.ambientOrbWarm,
+          {
+            opacity: warmDrift.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.24, 0.42],
+            }),
+            transform: [
+              {
+                translateX: warmDrift.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [18, -22],
+                }),
+              },
+              {
+                translateY: warmDrift.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [20, -18],
+                }),
+              },
+              {
+                scale: warmDrift.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.98, 1.05],
+                }),
+              },
+            ],
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+type MobileHeaderVariant = 'app' | 'section';
+
+function MobileHeaderBackdrop({ variant }: { variant: MobileHeaderVariant }) {
+  const isApp = variant === 'app';
+
+  return (
+    <View pointerEvents="none" style={styles.headerBackdrop}>
+      <LinearGradient
+        colors={
+          isApp
+            ? ['rgba(255,255,255,0.99)', 'rgba(250,252,255,0.98)', 'rgba(246,248,255,0.97)']
+            : ['rgba(255,255,255,0.98)', 'rgba(251,252,255,0.97)', 'rgba(247,249,255,0.95)']
+        }
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <LinearGradient
+        colors={
+          isApp
+            ? ['rgba(52, 87, 213, 0.10)', 'rgba(52, 87, 213, 0.03)', 'rgba(255,255,255,0.00)']
+            : ['rgba(52, 87, 213, 0.07)', 'rgba(52, 87, 213, 0.02)', 'rgba(255,255,255,0.00)']
+        }
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        pointerEvents="none"
+        style={StyleSheet.absoluteFillObject}
+      />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.headerTopRule,
+          isApp ? styles.headerTopRuleApp : styles.headerTopRuleSection,
+        ]}
+      />
+      <View
+        pointerEvents="none"
+        style={styles.headerBottomRule}
+      />
+    </View>
   );
 }
 
@@ -93,7 +270,65 @@ export function Card({
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  const reveal = useRef(new Animated.Value(platform.isWeb ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (platform.isWeb) {
+      return;
+    }
+    Animated.timing(reveal, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [reveal]);
+
+  if (platform.isWeb) {
+    return <View style={[styles.card, style]}>{children}</View>;
+  }
+
+  return (
+    <Animated.View
+      style={[
+        styles.card,
+        styles.cardMobile,
+        {
+          opacity: reveal,
+          transform: [
+            {
+              translateY: reveal.interpolate({
+                inputRange: [0, 1],
+                outputRange: [10, 0],
+              }),
+            },
+            {
+              scale: reveal.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.985, 1],
+              }),
+            },
+          ],
+        },
+        style,
+      ]}
+    >
+      {!platform.isWeb ? (
+        <LinearGradient
+          colors={[
+            'rgba(52, 87, 213, 0.10)',
+            'rgba(255, 255, 255, 0.04)',
+            'rgba(224, 122, 95, 0.06)',
+          ]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+      {children}
+    </Animated.View>
+  );
 }
 
 export function LoadingStateCard({
@@ -203,7 +438,12 @@ export function ScreenScrollView({
 }) {
   return (
     <ScrollView
-      style={[styles.screen, { backgroundColor }]}
+      style={[
+        styles.screen,
+        {
+          backgroundColor: platform.isWeb ? backgroundColor : colors.backgroundAlt,
+        },
+      ]}
       contentContainerStyle={[
         styles.screenContent,
         { flexGrow: 1, paddingBottom: layout.contentBottomInset },
@@ -243,6 +483,7 @@ export function SectionHeader({
         compact && { paddingVertical: 12 },
       ]}
     >
+      {!platform.isWeb ? <MobileHeaderBackdrop variant="section" /> : null}
       <View style={styles.sectionHeaderRow}>
         <View style={[styles.sectionHeaderSide, { alignItems: 'flex-start' }]}>
           {left}
@@ -277,11 +518,12 @@ export function AppHeader({
   brandLogo?: boolean;
   style?: StyleProp<ViewStyle>;
   bodyStyle?: StyleProp<ViewStyle>;
-}) {
+  }) {
   const sideStyle = brandLogo ? styles.appHeaderBrandSide : styles.appHeaderSide;
 
   return (
     <View style={[styles.appHeader, style]}>
+      {!platform.isWeb ? <MobileHeaderBackdrop variant="app" /> : null}
       <View style={styles.appHeaderRow}>
         <View style={sideStyle}>
           {left ? (
@@ -330,6 +572,7 @@ export function AppButton({
   size = 'md',
   fullWidth = false,
   disabled = false,
+  loading = false,
   style,
   textStyle,
 }: {
@@ -340,10 +583,12 @@ export function AppButton({
   size?: 'sm' | 'md' | 'lg' | 'icon';
   fullWidth?: boolean;
   disabled?: boolean;
+  loading?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
   const palette = buttonPalettes[variant];
+  const isPrimary = variant === 'primary';
   const sizeStyle =
     size === 'sm'
       ? styles.buttonSm
@@ -355,22 +600,35 @@ export function AppButton({
 
   return (
     <Pressable
-      disabled={disabled}
+      disabled={disabled || loading}
       onPress={onPress}
       style={({ pressed }) => [
         styles.buttonBase,
         sizeStyle,
         {
-          backgroundColor: palette.backgroundColor,
-          borderColor: palette.borderColor,
+          backgroundColor:
+            isPrimary && !platform.isWeb ? 'transparent' : palette.backgroundColor,
+          borderColor:
+            isPrimary && !platform.isWeb ? 'transparent' : palette.borderColor,
+          borderWidth: isPrimary && !platform.isWeb ? 0 : 1,
         },
         fullWidth && { width: '100%' },
-        disabled && { opacity: 0.5 },
-        !disabled && pressed && { opacity: 0.88, transform: [{ scale: 0.985 }] },
+        (disabled || loading) && { opacity: 0.5 },
+        !(disabled || loading) && pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+        isPrimary && !platform.isWeb && styles.buttonPrimaryNative,
         style,
       ]}
     >
-      {icon}
+      {isPrimary && !platform.isWeb ? (
+        <LinearGradient
+          colors={[colors.primary, colors.primaryDark]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+      {loading ? <ActivityIndicator size="small" color={palette.textColor} /> : icon}
       {label ? (
         <Text
           style={[
@@ -455,10 +713,13 @@ export function Avatar({
   borderColor?: string;
 }) {
   const [hasError, setHasError] = useState(false);
-  const initials = label.trim().slice(0, 1).toUpperCase();
+  const accessibleLabel = label.trim() ? `${label.trim()} avatar` : 'Avatar';
 
   return (
     <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={accessibleLabel}
       style={[
         styles.avatar,
         {
@@ -481,10 +742,27 @@ export function Avatar({
             { borderRadius: size / 2, width: size, height: size },
           ]}
         >
-          <Text style={[styles.avatarText, { fontSize: size * 0.38 }]}>{initials}</Text>
+          <DefaultAvatarGraphic size={size} />
         </View>
       )}
     </View>
+  );
+}
+
+function DefaultAvatarGraphic({ size }: { size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet">
+      <Circle cx="32" cy="32" r="32" fill={colors.primarySoft} />
+      <G transform="translate(0 -2)">
+        <Circle cx="32" cy="25" r="11" fill={colors.primary} />
+        <Path
+          d="M17 51.5c2.4-9.2 9.6-14.5 15-14.5s12.6 5.3 15 14.5"
+          fill={colors.primary}
+        />
+        <Circle cx="26" cy="21" r="4.5" fill={colors.white} opacity={0.22} />
+      </G>
+      <Circle cx="32" cy="32" r="30.8" fill="none" stroke={colors.primaryBorder} strokeWidth={1.2} />
+    </Svg>
   );
 }
 
@@ -1171,6 +1449,29 @@ const styles = StyleSheet.create({
   },
   rootGradient: {
     flex: 1,
+    position: 'relative',
+  },
+  ambientBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    overflow: 'hidden',
+  },
+  ambientOrb: {
+    position: 'absolute',
+    borderRadius: 999,
+  },
+  ambientOrbPrimary: {
+    width: 260,
+    height: 260,
+    top: -90,
+    left: -120,
+    backgroundColor: colors.primarySoft,
+  },
+  ambientOrbWarm: {
+    width: 300,
+    height: 300,
+    right: -140,
+    bottom: 120,
+    backgroundColor: colors.accentWarmSoft,
   },
   phoneFrame: {
     flex: 1,
@@ -1214,14 +1515,16 @@ const styles = StyleSheet.create({
     minHeight: '100%',
   },
   stickySurface: {
-    backgroundColor: colors.surface,
+    backgroundColor: platform.isWeb ? colors.surface : 'rgba(255,255,255,0.98)',
   },
   sectionHeader: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.lg,
-    backgroundColor: colors.surface,
+    backgroundColor: platform.isWeb ? colors.surface : 'rgba(255,255,255,0.98)',
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: platform.isWeb ? colors.border : 'rgba(226,232,240,0.96)',
+    position: 'relative',
+    overflow: 'hidden',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1246,11 +1549,13 @@ const styles = StyleSheet.create({
   },
   appHeader: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    gap: spacing.md,
-    backgroundColor: colors.surface,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+    backgroundColor: platform.isWeb ? colors.surface : 'rgba(255,255,255,0.98)',
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: platform.isWeb ? colors.border : 'rgba(226,232,240,0.96)',
+    position: 'relative',
+    overflow: 'hidden',
   },
   appHeaderRow: {
     flexDirection: 'row',
@@ -1294,12 +1599,43 @@ const styles = StyleSheet.create({
   appHeaderBody: {
     marginTop: spacing.xs,
   },
+  headerBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    overflow: 'hidden',
+  },
+  headerTopRule: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 1,
+  },
+  headerTopRuleApp: {
+    backgroundColor: 'rgba(255,255,255,0.94)',
+  },
+  headerTopRuleSection: {
+    backgroundColor: 'rgba(255,255,255,0.9)',
+  },
+  headerBottomRule: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
+  },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: platform.isWeb ? colors.surface : 'rgba(255,255,255,0.92)',
     borderWidth: 1,
     borderColor: colors.cardBorder,
     borderRadius: radius.lg,
+    position: 'relative',
     ...shadows.card,
+  },
+  cardMobile: {
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+    ...shadows.elevated,
   },
   loadingCard: {
     alignItems: 'center',
@@ -1344,6 +1680,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
+    position: 'relative',
   },
   buttonMd: {
     minHeight: 42,
@@ -1365,6 +1702,11 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: 0,
     paddingVertical: 0,
+    borderRadius: radius.pill,
+  },
+  buttonPrimaryNative: {
+    overflow: 'hidden',
+    ...shadows.elevated,
   },
   buttonLabel: {
     ...typography.bodyStrong,
@@ -1419,10 +1761,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,
   },
-  avatarText: {
-    fontWeight: '700',
-    color: colors.primary,
-  },
   fieldGroup: {
     gap: 8,
   },
@@ -1440,7 +1778,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.gray300,
     borderRadius: radius.md,
-    backgroundColor: colors.white,
+    backgroundColor: platform.isWeb ? colors.white : 'rgba(255,255,255,0.94)',
   },
   inputShellError: {
     borderColor: colors.danger,
@@ -1468,7 +1806,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.gray300,
     borderRadius: radius.md,
-    backgroundColor: colors.white,
+    backgroundColor: platform.isWeb ? colors.white : 'rgba(255,255,255,0.94)',
     paddingHorizontal: 14,
     paddingVertical: 12,
     flexDirection: 'row',
@@ -1606,7 +1944,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: layout.frameMaxWidth - 16,
     alignSelf: 'center',
-    backgroundColor: colors.surface,
+    backgroundColor: platform.isWeb ? colors.surface : 'rgba(255,255,255,0.96)',
     borderWidth: 1,
     borderColor: colors.border,
     ...shadows.modal,

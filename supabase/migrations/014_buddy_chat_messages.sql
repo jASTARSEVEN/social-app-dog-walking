@@ -34,3 +34,9 @@ create policy "Users can insert own buddy chats"
   for insert
   to authenticated
   with check (auth.uid() = sender_user_id);
+
+create policy "Users can delete own buddy chats"
+  on public.buddy_chat_messages
+  for delete
+  to authenticated
+  using (auth.uid() = sender_user_id);

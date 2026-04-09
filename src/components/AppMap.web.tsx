@@ -12,6 +12,27 @@ import { getGoogleMapsApiKey, loadGoogleMaps } from '../googleMaps';
 import { colors, radius, spacing, typography } from '../theme';
 import type { AppMapProps } from './AppMap.types';
 const webGoogleMapsApiKey = getGoogleMapsApiKey();
+const WEB_MAP_TILE_SIZE = 256;
+
+function latLngToWebMercatorPoint(latitude: number, longitude: number) {
+  const siny = Math.sin((latitude * Math.PI) / 180);
+  const clampedSiny = Math.min(Math.max(siny, -0.9999), 0.9999);
+  return {
+    x: WEB_MAP_TILE_SIZE * (0.5 + longitude / 360),
+    y:
+      WEB_MAP_TILE_SIZE *
+      (0.5 - Math.log((1 + clampedSiny) / (1 - clampedSiny)) / (4 * Math.PI)),
+  };
+}
+
+function webMercatorPointToCoordinate(x: number, y: number) {
+  const longitude = (x / WEB_MAP_TILE_SIZE - 0.5) * 360;
+  const latitude =
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WEB_MAP_TILE_SIZE))) * 180) /
+    Math.PI;
+
+  return { latitude, longitude };
+}
 
 export function AppMap({
   style,
@@ -36,6 +57,8 @@ export function AppMap({
   const mapRef = useRef<any>(null);
   const mapsRef = useRef<any>(null);
   const clickListenerRef = useRef<any>(null);
+  const domClickListenerRef = useRef<((event: MouseEvent) => void) | null>(null);
+  const lastHandledClickAtRef = useRef(0);
   const objectsRef = useRef<any[]>([]);
   const manualViewportRef = useRef(false);
 
@@ -115,6 +138,11 @@ export function AppMap({
 
     clickListenerRef.current?.remove?.();
     clickListenerRef.current = undefined;
+    const mapDiv = typeof mapRef.current.getDiv === 'function' ? mapRef.current.getDiv() : null;
+    if (mapDiv && domClickListenerRef.current) {
+      mapDiv.removeEventListener('click', domClickListenerRef.current);
+    }
+    domClickListenerRef.current = null;
 
     if (onMapPress) {
       clickListenerRef.current = mapRef.current.addListener(
@@ -124,19 +152,64 @@ export function AppMap({
             return;
           }
 
+          lastHandledClickAtRef.current = Date.now();
           onMapPress({
             latitude: event.latLng.lat(),
             longitude: event.latLng.lng(),
           });
         },
       );
+
+      if (mapDiv) {
+        const handleDomClick = (event: MouseEvent) => {
+          if (Date.now() - lastHandledClickAtRef.current < 60) {
+            return;
+          }
+
+          const center =
+            typeof mapRef.current.getCenter === 'function'
+              ? mapRef.current.getCenter()
+              : null;
+          const zoom =
+            typeof mapRef.current.getZoom === 'function' ? mapRef.current.getZoom() : null;
+          if (!center || !Number.isFinite(zoom)) {
+            return;
+          }
+
+          const rect = mapDiv.getBoundingClientRect();
+          if (!rect.width || !rect.height) {
+            return;
+          }
+
+          const scale = 2 ** zoom;
+          const centerPoint = latLngToWebMercatorPoint(center.lat(), center.lng());
+          const offsetX = event.clientX - rect.left - rect.width / 2;
+          const offsetY = event.clientY - rect.top - rect.height / 2;
+          const point = {
+            x: centerPoint.x + offsetX / scale,
+            y: centerPoint.y + offsetY / scale,
+          };
+
+          lastHandledClickAtRef.current = Date.now();
+          onMapPress(webMercatorPointToCoordinate(point.x, point.y));
+        };
+
+        domClickListenerRef.current = handleDomClick;
+        mapDiv.addEventListener('click', handleDomClick);
+      }
     }
 
     return () => {
       clickListenerRef.current?.remove?.();
       clickListenerRef.current = undefined;
+      const currentMapDiv =
+        typeof mapRef.current?.getDiv === 'function' ? mapRef.current.getDiv() : null;
+      if (currentMapDiv && domClickListenerRef.current) {
+        currentMapDiv.removeEventListener('click', domClickListenerRef.current);
+      }
+      domClickListenerRef.current = null;
     };
-  }, [onMapPress]);
+  }, [onMapPress, status]);
 
   useEffect(() => {
     const maps = mapsRef.current;
@@ -291,6 +364,12 @@ export function AppMap({
     return () => {
       clearMapObjects(objectsRef.current);
       clickListenerRef.current?.remove?.();
+      const mapDiv =
+        typeof mapRef.current?.getDiv === 'function' ? mapRef.current.getDiv() : null;
+      if (mapDiv && domClickListenerRef.current) {
+        mapDiv.removeEventListener('click', domClickListenerRef.current);
+      }
+      domClickListenerRef.current = null;
     };
   }, []);
 
