@@ -30,7 +30,7 @@ import { UserProfile } from '../types';
 import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
 import { loadWalkHistory } from '../localPersistence';
 
-const BRAND_LOGO_IMAGE = require('../assets/Brand Logo.png');
+const BRAND_LOGO_IMAGE = require('../assets/brand-logo.png');
 const SPLASH_HERO_BG = require('../assets/pawchio-splash-hero-bg.png');
 const WALKING_STREAK_COLLAGE_BG = require('../assets/splash-collage-walking-streak-buddies.png');
 const STREAK_CARD_BG = require('../assets/pawchio-streak-card-bg.png');

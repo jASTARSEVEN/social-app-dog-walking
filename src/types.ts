@@ -78,6 +78,8 @@ export interface NotificationItem {
   message: string;
   timestamp: string;
   postImage?: string;
+  chatKind?: 'buddy' | 'group';
+  chatThreadId?: string;
 }
 
 export interface BuddyPost {
@@ -94,6 +96,8 @@ export interface BuddyPost {
   date: string;
   message: string;
   distance: string;
+  latitude?: number | null;
+  longitude?: number | null;
   posted: string;
   pace: string;
 }
@@ -145,6 +149,8 @@ export interface ActivityItem {
   currentParticipants: number;
   petRequirement: string;
   distance: string;
+  latitude?: number | null;
+  longitude?: number | null;
   image?: string;
 }
 

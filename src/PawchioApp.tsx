@@ -23,6 +23,7 @@ import {
   loadNotifications,
   loadReadChatNotificationIds,
   markChatNotificationsReadByPeer,
+  markChatNotificationsReadByActivityId,
   subscribeNotificationChanges,
 } from './localPersistence';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
@@ -43,6 +44,7 @@ import {
 import {
   BuddyChatTab,
   BuddyChatNotificationBridge,
+  GroupChatNotificationBridge,
   FindPage,
   NotificationsTab,
   PetFriendlyMap,
@@ -86,6 +88,7 @@ export default function PawchioApp() {
   const [showWalkingTracker, setShowWalkingTracker] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [chatPeerUsername, setChatPeerUsername] = useState<string | null>(null);
+  const [chatGroupActivityId, setChatGroupActivityId] = useState<string | null>(null);
   const [chatDataRefreshKey, setChatDataRefreshKey] = useState(0);
   const [viewingProfile, setViewingProfile] = useState<{
     username: string;
@@ -106,6 +109,9 @@ export default function PawchioApp() {
   const [chatUnreadPeerUsernames, setChatUnreadPeerUsernames] = useState<string[]>(
     [],
   );
+  const [chatUnreadGroupActivityIds, setChatUnreadGroupActivityIds] = useState<
+    string[]
+  >([]);
   const chatBadgeRefreshSeqRef = useRef(0);
 
   useEffect(() => {
@@ -354,6 +360,7 @@ export default function PawchioApp() {
     if (!isSupabaseConfigured || entryStage !== 'app') {
       setChatUnreadCount(0);
       setChatUnreadPeerUsernames([]);
+      setChatUnreadGroupActivityIds([]);
       return;
     }
 
@@ -377,7 +384,19 @@ export default function PawchioApp() {
         );
         const nextPeerUsernames: string[] = [];
         const seenPeerKeys = new Set<string>();
+        const nextGroupActivityIds: string[] = [];
+        const seenGroupIds = new Set<string>();
         for (const notification of unreadMessages) {
+          if (notification.chatKind === 'group') {
+            const activityId = notification.chatThreadId?.trim() || '';
+            if (!activityId || seenGroupIds.has(activityId)) {
+              continue;
+            }
+            seenGroupIds.add(activityId);
+            nextGroupActivityIds.push(activityId);
+            continue;
+          }
+
           const peerUsername = notification.username.trim();
           const peerKey = normalizeUsername(peerUsername);
           if (!peerKey || seenPeerKeys.has(peerKey)) {
@@ -389,10 +408,12 @@ export default function PawchioApp() {
 
         setChatUnreadCount(unreadMessages.length);
         setChatUnreadPeerUsernames(nextPeerUsernames);
+        setChatUnreadGroupActivityIds(nextGroupActivityIds);
       } catch {
         if (!cancelled && requestId === chatBadgeRefreshSeqRef.current) {
           setChatUnreadCount(0);
           setChatUnreadPeerUsernames([]);
+          setChatUnreadGroupActivityIds([]);
         }
       }
     };
@@ -451,6 +472,7 @@ export default function PawchioApp() {
     }
     setActiveTab(tab);
     setChatPeerUsername(null);
+    setChatGroupActivityId(null);
     setShowWalkingTracker(false);
     setShowEditProfile(false);
     setViewingProfile(null);
@@ -578,8 +600,10 @@ export default function PawchioApp() {
     setShowWalkingTracker(false);
     setShowEditProfile(false);
     setChatPeerUsername(null);
+    setChatGroupActivityId(null);
     setChatUnreadCount(0);
     setChatUnreadPeerUsernames([]);
+    setChatUnreadGroupActivityIds([]);
     setViewingProfile(null);
     setViewedUserProfile(null);
     setUserProfile(createEmptyUserProfile());
@@ -587,6 +611,9 @@ export default function PawchioApp() {
 
   const handleActiveChatPeerChange = useCallback((peerUsername: string | null) => {
     setChatPeerUsername(peerUsername);
+    if (peerUsername) {
+      setChatGroupActivityId(null);
+    }
     if (peerUsername) {
       const normalizedPeer = normalizeUsername(peerUsername);
       chatBadgeRefreshSeqRef.current += 1;
@@ -596,6 +623,26 @@ export default function PawchioApp() {
           setChatUnreadCount((current) => Math.max(0, current - markedCount));
           setChatUnreadPeerUsernames((current) =>
             current.filter((username) => normalizeUsername(username) !== normalizedPeer),
+          );
+        }
+      })();
+    }
+  }, []);
+
+  const handleActiveChatGroupChange = useCallback((activityId: string | null) => {
+    setChatGroupActivityId(activityId);
+    if (activityId) {
+      setChatPeerUsername(null);
+      const normalizedActivityId = activityId.trim();
+      chatBadgeRefreshSeqRef.current += 1;
+      void (async () => {
+        const markedCount = await markChatNotificationsReadByActivityId(
+          normalizedActivityId,
+        );
+        if (markedCount > 0) {
+          setChatUnreadCount((current) => Math.max(0, current - markedCount));
+          setChatUnreadGroupActivityIds((current) =>
+            current.filter((id) => id !== normalizedActivityId),
           );
         }
       })();
@@ -710,6 +757,7 @@ export default function PawchioApp() {
             viewerProfile={userProfile}
             onOpenChat={(peerUsername) => {
               setChatPeerUsername(peerUsername);
+              setChatGroupActivityId(null);
               setChatDataRefreshKey((k) => k + 1);
               setActiveTab('chat');
             }}
@@ -721,10 +769,13 @@ export default function PawchioApp() {
           <BuddyChatTab
             viewerProfile={userProfile}
             focusPeerUsername={chatPeerUsername}
+            focusGroupActivityId={chatGroupActivityId}
             chatDataRefreshKey={chatDataRefreshKey}
             onOpenBuddies={() => setActiveTab('find')}
             onActivePeerChange={handleActiveChatPeerChange}
+            onActiveGroupChange={handleActiveChatGroupChange}
             unreadPeerUsernames={chatUnreadPeerUsernames}
+            unreadGroupActivityIds={chatUnreadGroupActivityIds}
             authUserId={supabaseAuthUserId}
           />
         );
@@ -746,6 +797,13 @@ export default function PawchioApp() {
             onBack={() => setActiveTab('home')}
             onOpenChat={(peerUsername) => {
               setChatPeerUsername(peerUsername);
+              setChatGroupActivityId(null);
+              setChatDataRefreshKey((k) => k + 1);
+              setActiveTab('chat');
+            }}
+            onOpenGroupChat={(activityId) => {
+              setChatPeerUsername(null);
+              setChatGroupActivityId(activityId);
               setChatDataRefreshKey((k) => k + 1);
               setActiveTab('chat');
             }}
@@ -822,11 +880,18 @@ export default function PawchioApp() {
       <StatusBar style="dark" />
       <View style={styles.app}>
         {entryStage === 'app' ? (
-          <BuddyChatNotificationBridge
-            viewerUsername={userProfile.username}
-            activeTab={activeTab}
-            activeChatPeerUsername={chatPeerUsername}
-          />
+          <>
+            <BuddyChatNotificationBridge
+              viewerUsername={userProfile.username}
+              activeTab={activeTab}
+              activeChatPeerUsername={chatPeerUsername}
+            />
+            <GroupChatNotificationBridge
+              viewerUsername={userProfile.username}
+              activeTab={activeTab}
+              activeChatGroupActivityId={chatGroupActivityId}
+            />
+          </>
         ) : null}
         {isPreparingEntry || showLaunchSplash ? (
           <LaunchSplashScreen />

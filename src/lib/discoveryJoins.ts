@@ -66,6 +66,37 @@ async function loadDiscoveryJoinRowsForUser(
   return rows;
 }
 
+async function loadOwnedGroupActivitiesForUser(
+  userId: string,
+): Promise<JoinRow[]> {
+  const { data, error } = await supabase
+    .from('community_activities')
+    .select('id, kind, title')
+    .eq('user_id', userId)
+    .eq('kind', 'activity')
+    .eq('status', 'published')
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error) {
+    return [];
+  }
+
+  const rows = (data ?? []) as {
+    id: string;
+    kind?: string | null;
+    title?: string | null;
+  }[];
+
+  return rows
+    .map((row) => ({
+      activity_id: row.id,
+      kind: row.kind,
+      title: row.title,
+    }))
+    .filter((row) => Boolean(row.activity_id)) as JoinRow[];
+}
+
 export async function insertDiscoveryJoin(
   activityId: string,
   authUserId?: string | null,
@@ -180,7 +211,8 @@ export async function fetchMyDiscoveryJoinedActivityIds(
 export async function fetchJoinedGroupActivitiesForChat(
   authUserId?: string | null,
 ): Promise<JoinedGroupActivity[]> {
-  // Keep Chat usable even if remote joins query fails: include local joined activity ids.
+  // Keep Chat usable even if remote joins query fails:
+  // include local joined activity ids and the creator's own published activities.
   const localJoinedIds = Array.from(new Set(await loadJoinedActivityPostIds()));
   const outById = new Map<string, JoinedGroupActivity>();
 
@@ -193,8 +225,12 @@ export async function fetchJoinedGroupActivitiesForChat(
 
   const userId = await resolveSupabaseAuthUserId(authUserId);
   if (userId) {
-    const data = await loadDiscoveryJoinRowsForUser(userId);
-    for (const row of data) {
+    const [joinedRows, ownedRows] = await Promise.all([
+      loadDiscoveryJoinRowsForUser(userId),
+      loadOwnedGroupActivitiesForUser(userId),
+    ]);
+
+    for (const row of [...joinedRows, ...ownedRows]) {
       if (!row.activity_id || row.kind !== 'activity') {
         continue;
       }

@@ -27,6 +27,8 @@ const JOINED_ACTIVITY_POST_IDS_KEY = 'pawchio_joined_activity_post_ids';
 const BUDDY_LIKE_CONTACTS_KEY = 'pawchio_buddy_like_contacts_v1';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
 const READ_CHAT_NOTIFICATION_IDS_KEY = 'pawchio_read_chat_notification_ids';
+const HIDDEN_BUDDY_CHAT_PEERS_KEY = 'pawchio_hidden_buddy_chat_peers';
+const HIDDEN_GROUP_CHAT_ACTIVITY_IDS_KEY = 'pawchio_hidden_group_chat_activity_ids';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
 const SWIPE_PASSED_POST_IDS_KEY = 'pawchio_swipe_passed_post_ids';
 const SWIPE_LIKED_POST_IDS_KEY = 'pawchio_swipe_liked_post_ids';
@@ -545,6 +547,47 @@ export async function loadReadChatNotificationIds(): Promise<string[]> {
   return readJson<string[]>(READ_CHAT_NOTIFICATION_IDS_KEY, []);
 }
 
+function normalizeStoredUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+export async function loadHiddenBuddyChatPeerUsernames(): Promise<string[]> {
+  return readJson<string[]>(HIDDEN_BUDDY_CHAT_PEERS_KEY, []);
+}
+
+export async function hideBuddyChatThread(peerUsername: string): Promise<string[]> {
+  const normalizedPeer = normalizeStoredUsername(peerUsername);
+  if (!normalizedPeer) {
+    return loadHiddenBuddyChatPeerUsernames();
+  }
+
+  const current = await loadHiddenBuddyChatPeerUsernames();
+  const next = Array.from(
+    new Set([...current.map(normalizeStoredUsername), normalizedPeer]),
+  ).filter(Boolean);
+  await AsyncStorage.setItem(HIDDEN_BUDDY_CHAT_PEERS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function loadHiddenGroupChatActivityIds(): Promise<string[]> {
+  return readJson<string[]>(HIDDEN_GROUP_CHAT_ACTIVITY_IDS_KEY, []);
+}
+
+export async function hideGroupChatThread(activityId: string): Promise<string[]> {
+  const trimmed = activityId.trim();
+  if (!trimmed) {
+    return loadHiddenGroupChatActivityIds();
+  }
+
+  const current = await loadHiddenGroupChatActivityIds();
+  const next = Array.from(new Set([...current, trimmed]));
+  await AsyncStorage.setItem(
+    HIDDEN_GROUP_CHAT_ACTIVITY_IDS_KEY,
+    JSON.stringify(next),
+  );
+  return next;
+}
+
 export async function markChatNotificationsReadByPeer(
   peerUsername: string,
 ): Promise<number> {
@@ -562,6 +605,7 @@ export async function markChatNotificationsReadByPeer(
     .filter(
       (notification) =>
         notification.type === 'message' &&
+        (notification.chatKind == null || notification.chatKind === 'buddy') &&
         notification.username.trim().toLowerCase() === normalizedPeer,
     )
     .map((notification) => notification.id);
@@ -573,6 +617,57 @@ export async function markChatNotificationsReadByPeer(
   const liveIds = new Set(notifications.map((notification) => notification.id));
   const readSet = new Set(readIds);
   const newlyReadIds = peerNotificationIds.filter(
+    (id) => !readSet.has(id) && liveIds.has(id),
+  );
+  const next = Array.from(new Set([...readIds, ...newlyReadIds])).filter((id) =>
+    liveIds.has(id),
+  );
+
+  const nextSet = new Set(next);
+  const changed =
+    nextSet.size !== readIds.length || readIds.some((id) => !nextSet.has(id));
+
+  if (!changed) {
+    return 0;
+  }
+
+  await AsyncStorage.setItem(
+    READ_CHAT_NOTIFICATION_IDS_KEY,
+    JSON.stringify(next),
+  );
+  emitNotificationChanges();
+  return newlyReadIds.length;
+}
+
+export async function markChatNotificationsReadByActivityId(
+  activityId: string,
+): Promise<number> {
+  const normalizedActivityId = activityId.trim();
+  if (!normalizedActivityId) {
+    return 0;
+  }
+
+  const [notifications, readIds] = await Promise.all([
+    loadNotifications(),
+    loadReadChatNotificationIds(),
+  ]);
+
+  const activityNotificationIds = notifications
+    .filter(
+      (notification) =>
+        notification.type === 'message' &&
+        notification.chatKind === 'group' &&
+        notification.chatThreadId?.trim() === normalizedActivityId,
+    )
+    .map((notification) => notification.id);
+
+  if (!activityNotificationIds.length) {
+    return 0;
+  }
+
+  const liveIds = new Set(notifications.map((notification) => notification.id));
+  const readSet = new Set(readIds);
+  const newlyReadIds = activityNotificationIds.filter(
     (id) => !readSet.has(id) && liveIds.has(id),
   );
   const next = Array.from(new Set([...readIds, ...newlyReadIds])).filter((id) =>

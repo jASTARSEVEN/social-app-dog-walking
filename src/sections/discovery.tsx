@@ -65,6 +65,10 @@ import {
   appendCustomMapMarker,
   appendBuddyChatMessage,
   appendNotification,
+  hideBuddyChatThread,
+  hideGroupChatThread,
+  loadHiddenBuddyChatPeerUsernames,
+  loadHiddenGroupChatActivityIds,
   removeCustomMapMarker,
   loadJoinedBuddyPostIds,
   loadJoinedBuddyUsernames,
@@ -75,6 +79,8 @@ import {
   loadSwipeLikedPostIds,
   loadSwipeMatches,
   loadSwipePassedPostIds,
+  markChatNotificationsReadByActivityId,
+  markChatNotificationsReadByPeer,
   subscribeNotificationChanges,
   recordSwipeLikePost,
   recordSwipePassPost,
@@ -259,7 +265,9 @@ function getBuddyChatThreadKey(viewerUsername: string, peerUsername: string) {
 }
 
 function parseNearbyRadiusMiles(distanceLabel: string) {
-  const match = distanceLabel.trim().match(/^(\d+(?:\.\d+)?)\s*mi(?:\s+radius)?$/i);
+  const match = distanceLabel
+    .trim()
+    .match(/^(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)(?:\s+(?:radius|away))?$/i);
   if (!match) return null;
 
   const miles = Number(match[1]);
@@ -279,6 +287,47 @@ function isNearbyActivityDistance(distanceLabel: string) {
 
   const miles = parseNearbyRadiusMiles(distanceLabel);
   return miles != null && miles <= 3;
+}
+
+function formatActivityDistanceLabel(
+  activity: ActivityItem,
+  userLocation?: Coordinate | null,
+) {
+  if (
+    userLocation &&
+    typeof activity.latitude === 'number' &&
+    typeof activity.longitude === 'number'
+  ) {
+    const meters = distanceBetweenMeters(userLocation, {
+      latitude: activity.latitude,
+      longitude: activity.longitude,
+    });
+    const miles = meters / 1609.344;
+    const displayValue = Number(miles < 10 ? miles.toFixed(1) : Math.round(miles));
+    const unit = displayValue === 1 ? 'mile' : 'miles';
+    return `${displayValue} ${unit} away`;
+  }
+
+  return activity.distance;
+}
+
+function formatBuddyDistanceLabel(post: BuddyPost, userLocation?: Coordinate | null) {
+  if (
+    userLocation &&
+    typeof post.latitude === 'number' &&
+    typeof post.longitude === 'number'
+  ) {
+    const meters = distanceBetweenMeters(userLocation, {
+      latitude: post.latitude,
+      longitude: post.longitude,
+    });
+    const miles = meters / 1609.344;
+    const displayValue = Number(miles < 10 ? miles.toFixed(1) : Math.round(miles));
+    const unit = displayValue === 1 ? 'mile' : 'miles';
+    return `${displayValue} ${unit} away`;
+  }
+
+  return post.distance;
 }
 
 function deriveJoinedBuddyUsernames(
@@ -645,9 +694,11 @@ export function SearchTab({
 export function NotificationsTab({
   onBack,
   onOpenChat,
+  onOpenGroupChat,
 }: {
   onBack: () => void;
   onOpenChat?: (peerUsername: string) => void;
+  onOpenGroupChat?: (activityId: string) => void;
 }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
 
@@ -690,6 +741,7 @@ export function NotificationsTab({
               key={notification.id}
               notification={notification}
               onOpenChat={onOpenChat}
+              onOpenGroupChat={onOpenGroupChat}
             />
           ))}
         </View>
@@ -698,7 +750,7 @@ export function NotificationsTab({
           <AlertCircle size={24} color={colors.primary} />
           <Text style={styles.emptyStateTitle}>No notifications yet</Text>
           <Text style={styles.emptyStateBody}>
-            New activity like buddy messages, map pins, and walk shares will land here.
+            New activity like buddy messages, group chats, map pins, and walk shares will land here.
           </Text>
         </View>
       )}
@@ -781,6 +833,8 @@ export function BuddyChatNotificationBridge({
             type: 'message',
             username: nextMessage.fromUsername,
             userAvatar: '',
+            chatKind: 'buddy',
+            chatThreadId: senderKey,
             message: shortPreview
               ? `sent you a message: ${shortPreview}`
               : 'sent you a message',
@@ -789,6 +843,102 @@ export function BuddyChatNotificationBridge({
           emitAppNotice(
             `New message from ${nextMessage.fromUsername}`,
             shortPreview || 'Open chat to reply.',
+          );
+        },
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [viewerUsername]);
+
+  return null;
+}
+
+export function GroupChatNotificationBridge({
+  viewerUsername,
+  activeTab,
+  activeChatGroupActivityId,
+}: {
+  viewerUsername: string;
+  activeTab: AppTab;
+  activeChatGroupActivityId: string | null;
+}) {
+  const activeTabRef = useRef(activeTab);
+  const activeChatGroupActivityIdRef = useRef(activeChatGroupActivityId?.trim() || '');
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    activeChatGroupActivityIdRef.current = activeChatGroupActivityId?.trim() || '';
+  }, [activeChatGroupActivityId]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return;
+    }
+
+    const viewerKey = viewerUsername.trim().toLowerCase();
+    if (!viewerKey) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const channel = supabase
+      .channel(`group-chat-notifications-${viewerKey}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'activity_group_messages',
+        },
+        (payload: { new: Record<string, unknown> }) => {
+          if (cancelled) return;
+
+          const nextMessage = mapRealtimeGroupChatMessage(
+            payload.new as Record<string, unknown>,
+          );
+          if (!nextMessage) return;
+
+          const senderKey = nextMessage.fromUsername.trim().toLowerCase();
+          if (senderKey === viewerKey) {
+            return;
+          }
+
+          const activeGroupActivityId = activeChatGroupActivityIdRef.current;
+          const isViewingThisChat =
+            activeTabRef.current === 'chat' &&
+            activeGroupActivityId === nextMessage.activityId;
+
+          if (isViewingThisChat) {
+            return;
+          }
+
+          const preview = nextMessage.body.trim();
+          const shortPreview =
+            preview.length > 72 ? `${preview.slice(0, 69)}...` : preview;
+
+          void appendNotification({
+            id: `notif-group-${nextMessage.id}`,
+            type: 'message',
+            username: nextMessage.fromUsername,
+            userAvatar: '',
+            chatKind: 'group',
+            chatThreadId: nextMessage.activityId,
+            message: shortPreview
+              ? `sent a group message: ${shortPreview}`
+              : 'sent a group message',
+            timestamp: 'Just now',
+          });
+          emitAppNotice(
+            `New group message from ${nextMessage.fromUsername}`,
+            shortPreview || 'Open the group chat to reply.',
           );
         },
       )
@@ -819,6 +969,14 @@ export function FindPage({
   const [buddyPosts, setBuddyPosts] = useState<BuddyPost[]>([]);
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
   const [isLoadingDiscovery, setIsLoadingDiscovery] = useState(isSupabaseConfigured);
+  const gpsLocation = useGpsLocation();
+  const approximateWebLocation = useApproximateWebLocation();
+  const resolvedUserLocation =
+    gpsLocation.currentLocation ?? approximateWebLocation.approximateLocation;
+
+  useEffect(() => {
+    void gpsLocation.refreshCurrentLocation();
+  }, [gpsLocation.refreshCurrentLocation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -908,6 +1066,7 @@ export function FindPage({
             posts={buddyPosts}
             viewerProfile={viewerProfile}
             authUserId={authUserId}
+            resolvedUserLocation={resolvedUserLocation}
             onOpenChat={onOpenChat}
             onDeleteOwnPost={async (post) => {
               const previous = buddyPosts;
@@ -940,6 +1099,7 @@ export function FindPage({
             items={activityItems}
             viewerProfile={viewerProfile}
             authUserId={authUserId}
+            resolvedUserLocation={resolvedUserLocation}
             isLoading={isLoadingDiscovery}
           />
         ) : null}
@@ -1024,6 +1184,7 @@ function FindBuddiesTab({
   posts,
   viewerProfile,
   authUserId,
+  resolvedUserLocation,
   onOpenChat,
   onDeleteOwnPost,
   isLoading = false,
@@ -1031,6 +1192,7 @@ function FindBuddiesTab({
   posts: BuddyPost[];
   viewerProfile: UserProfile;
   authUserId?: string | null;
+  resolvedUserLocation?: Coordinate | null;
   onOpenChat: (peerUsername: string) => void;
   onDeleteOwnPost: (post: BuddyPost) => Promise<void>;
   isLoading?: boolean;
@@ -1087,13 +1249,15 @@ function FindBuddiesTab({
       case 'today':
         return posts.filter((post) => post.date === 'Today' || post.date === 'Tomorrow');
       case 'nearby':
-        return posts.filter((post) => isNearbyBuddyDistance(post.distance));
+        return posts.filter((post) =>
+          isNearbyBuddyDistance(formatBuddyDistanceLabel(post, resolvedUserLocation)),
+        );
       case 'large':
         return posts.filter((post) => post.petSize === 'Large');
       default:
         return posts;
     }
-  }, [filter, posts]);
+  }, [filter, posts, resolvedUserLocation]);
 
   const swipeDeckPosts = useMemo(
     () =>
@@ -1203,21 +1367,23 @@ function FindBuddiesTab({
                   return (
                     <Card key={post.id} style={styles.findCard}>
                       {isOwnPost ? (
-                        <AppButton
-                          variant="ghost"
-                          size="icon"
-                          icon={<Trash2 size={16} color={colors.danger} />}
-                          style={styles.findDeleteButton}
-                          disabled={isDeleting}
-                          onPress={() => {
-                            setDeletingPostId(post.id);
-                            void onDeleteOwnPost(post).finally(() => {
-                              setDeletingPostId((current) =>
-                                current === post.id ? null : current,
-                              );
-                            });
-                          }}
-                        />
+                        <View style={styles.findCardActionsRow}>
+                          <AppButton
+                            variant="ghost"
+                            size="icon"
+                            icon={<Trash2 size={16} color={colors.danger} />}
+                            style={styles.findDeleteButton}
+                            disabled={isDeleting}
+                            onPress={() => {
+                              setDeletingPostId(post.id);
+                              void onDeleteOwnPost(post).finally(() => {
+                                setDeletingPostId((current) =>
+                                  current === post.id ? null : current,
+                                );
+                              });
+                            }}
+                          />
+                        </View>
                       ) : null}
                       <View style={styles.findUserRow}>
                         <Avatar uri={post.userAvatar} label={post.username} size={48} borderColor={colors.primaryBorder} />
@@ -1241,7 +1407,10 @@ function FindBuddiesTab({
                               {matchUsernames.has(post.username) ? (
                                 <Badge label="Matched" variant="primary" />
                               ) : null}
-                              <Badge label={post.distance} variant="primary" />
+                              <Badge
+                                label={formatBuddyDistanceLabel(post, resolvedUserLocation)}
+                                variant="primary"
+                              />
                             </View>
                           </View>
                         </View>
@@ -1350,18 +1519,24 @@ function FindBuddiesTab({
 export function BuddyChatTab({
   viewerProfile,
   focusPeerUsername,
+  focusGroupActivityId,
   chatDataRefreshKey = 0,
   onOpenBuddies,
   onActivePeerChange,
+  onActiveGroupChange,
   unreadPeerUsernames = [],
+  unreadGroupActivityIds = [],
   authUserId,
 }: {
   viewerProfile: UserProfile;
   focusPeerUsername: string | null;
+  focusGroupActivityId?: string | null;
   chatDataRefreshKey?: number;
   onOpenBuddies: () => void;
   onActivePeerChange?: (peerUsername: string | null) => void;
+  onActiveGroupChange?: (activityId: string | null) => void;
   unreadPeerUsernames?: string[];
+  unreadGroupActivityIds?: string[];
   authUserId?: string | null;
 }) {
   const [messages, setMessages] = useState<BuddyChatMessage[]>([]);
@@ -1370,14 +1545,18 @@ export function BuddyChatTab({
   const [groupThreads, setGroupThreads] = useState<
     { activityId: string; title: string }[]
   >([]);
+  const [hiddenBuddyPeerUsernames, setHiddenBuddyPeerUsernames] = useState<string[]>([]);
+  const [hiddenGroupActivityIds, setHiddenGroupActivityIds] = useState<string[]>([]);
   const [chatPanel, setChatPanel] = useState<'buddy' | 'group'>('buddy');
   const [contactsPhase, setContactsPhase] = useState<'list' | 'chat'>(() =>
-    focusPeerUsername?.trim() ? 'chat' : 'list',
+    focusGroupActivityId?.trim() || focusPeerUsername?.trim() ? 'chat' : 'list',
   );
   const [buddyPeer, setBuddyPeer] = useState<string | null>(
     focusPeerUsername?.trim() || null,
   );
-  const [groupActivityId, setGroupActivityId] = useState<string | null>(null);
+  const [groupActivityId, setGroupActivityId] = useState<string | null>(
+    focusGroupActivityId?.trim() || null,
+  );
   const groupActivityIdRef = useRef<string | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -1395,6 +1574,18 @@ export function BuddyChatTab({
       ),
     [unreadPeerUsernames],
   );
+  const unreadGroupActivityIdSet = useMemo(
+    () => new Set(unreadGroupActivityIds.map((id) => id.trim()).filter(Boolean)),
+    [unreadGroupActivityIds],
+  );
+  const hiddenBuddyPeerSet = useMemo(
+    () => new Set(hiddenBuddyPeerUsernames.map(normalizeUsername).filter(Boolean)),
+    [hiddenBuddyPeerUsernames],
+  );
+  const hiddenGroupActivityIdSet = useMemo(
+    () => new Set(hiddenGroupActivityIds.map((id) => id.trim()).filter(Boolean)),
+    [hiddenGroupActivityIds],
+  );
 
   type BuddyChatThreadSummary = {
     peerUsername: string;
@@ -1410,18 +1601,34 @@ export function BuddyChatTab({
   useEffect(() => {
     let cancelled = false;
     invalidateDiscoveryJoinsReadCache();
-    void Promise.allSettled([
-      loadBuddyChatMessages(authUserId),
-      fetchBuddyLikeContactsMerged(authUserId),
-      fetchJoinedGroupActivitiesForChat(authUserId),
-    ])
-      .then(([buddyMsgsResult, contactsResult, groupsResult]) => {
-        if (cancelled) return;
-        setMessages(buddyMsgsResult.status === 'fulfilled' ? buddyMsgsResult.value : []);
-        setBuddyContacts(contactsResult.status === 'fulfilled' ? contactsResult.value : []);
-        setGroupThreads(groupsResult.status === 'fulfilled' ? groupsResult.value : []);
-        setLoading(false);
-      });
+    void (async () => {
+      const [
+        buddyMsgsResult,
+        contactsResult,
+        groupsResult,
+        hiddenBuddyResult,
+        hiddenGroupResult,
+      ] = await Promise.allSettled([
+        loadBuddyChatMessages(authUserId),
+        fetchBuddyLikeContactsMerged(authUserId),
+        fetchJoinedGroupActivitiesForChat(authUserId),
+        loadHiddenBuddyChatPeerUsernames(),
+        loadHiddenGroupChatActivityIds(),
+      ]);
+
+      if (cancelled) return;
+
+      setMessages(buddyMsgsResult.status === 'fulfilled' ? buddyMsgsResult.value : []);
+      setBuddyContacts(contactsResult.status === 'fulfilled' ? contactsResult.value : []);
+      setGroupThreads(groupsResult.status === 'fulfilled' ? groupsResult.value : []);
+      setHiddenBuddyPeerUsernames(
+        hiddenBuddyResult.status === 'fulfilled' ? hiddenBuddyResult.value : [],
+      );
+      setHiddenGroupActivityIds(
+        hiddenGroupResult.status === 'fulfilled' ? hiddenGroupResult.value : [],
+      );
+      setLoading(false);
+    })();
     return () => {
       cancelled = true;
     };
@@ -1544,10 +1751,37 @@ export function BuddyChatTab({
   }, [focusPeerUsername]);
 
   useEffect(() => {
-    return () => {
+    const next = focusGroupActivityId?.trim();
+    if (next) {
+      setChatPanel('group');
+      setGroupActivityId(next);
+      setBuddyPeer(null);
+      setContactsPhase('chat');
+    }
+  }, [focusGroupActivityId]);
+
+  useEffect(() => {
+    if (chatPanel === 'buddy') {
+      onActivePeerChange?.(buddyPeer?.trim() || null);
+      onActiveGroupChange?.(null);
+      return;
+    }
+
+    if (chatPanel === 'group') {
       onActivePeerChange?.(null);
-    };
-  }, [onActivePeerChange]);
+      onActiveGroupChange?.(groupActivityId?.trim() || null);
+      return;
+    }
+
+    onActivePeerChange?.(null);
+    onActiveGroupChange?.(null);
+  }, [
+    buddyPeer,
+    chatPanel,
+    groupActivityId,
+    onActiveGroupChange,
+    onActivePeerChange,
+  ]);
 
   const allowedBuddyPeerKeys = useMemo(() => {
     const s = new Set(
@@ -1680,8 +1914,30 @@ export function BuddyChatTab({
     });
   }, [buddyThreadsWithLikes, pendingPeerUsername, unreadPeerSet]);
 
+  const pendingBuddyKey = normalizeUsername(pendingPeerUsername);
+  const pendingGroupActivityKey = focusGroupActivityId?.trim() || '';
+  const visibleBuddyThreads = useMemo(
+    () =>
+      orderedBuddyThreads.filter((thread) => {
+        const key = normalizeUsername(thread.peerUsername);
+        return !hiddenBuddyPeerSet.has(key) || key === pendingBuddyKey;
+      }),
+    [hiddenBuddyPeerSet, orderedBuddyThreads, pendingBuddyKey],
+  );
+  const visibleGroupThreads = useMemo(
+    () =>
+      groupThreads.filter((group) => {
+        const key = group.activityId.trim();
+        return !hiddenGroupActivityIdSet.has(key) || key === pendingGroupActivityKey;
+      }),
+    [groupThreads, hiddenGroupActivityIdSet, pendingGroupActivityKey],
+  );
+
   const hasAnyConversation =
-    orderedBuddyThreads.length > 0 || groupThreads.length > 0;
+    visibleBuddyThreads.length > 0 ||
+    visibleGroupThreads.length > 0 ||
+    Boolean(pendingPeerUsername) ||
+    Boolean(pendingGroupActivityKey);
 
   type UnifiedChatContact = {
     key: string;
@@ -1691,11 +1947,12 @@ export function BuddyChatTab({
     sortTime: number;
     buddyPeer?: string;
     groupActivityId?: string;
+    isUnread: boolean;
   };
 
   const unifiedContacts = useMemo((): UnifiedChatContact[] => {
     const rows: UnifiedChatContact[] = [];
-    for (const t of orderedBuddyThreads) {
+    for (const t of visibleBuddyThreads) {
       rows.push({
         key: `b:${normalizeUsername(t.peerUsername)}`,
         kind: 'buddy',
@@ -1703,9 +1960,10 @@ export function BuddyChatTab({
         subtitle: t.lastMessage?.body?.trim() || 'Direct message',
         sortTime: t.lastActivityAt,
         buddyPeer: t.peerUsername,
+        isUnread: unreadPeerSet.has(normalizeUsername(t.peerUsername)),
       });
     }
-    for (const g of groupThreads) {
+    for (const g of visibleGroupThreads) {
       rows.push({
         key: `g:${g.activityId}`,
         kind: 'group',
@@ -1713,16 +1971,25 @@ export function BuddyChatTab({
         subtitle: 'Group chat',
         sortTime: 0,
         groupActivityId: g.activityId,
+        isUnread: unreadGroupActivityIdSet.has(g.activityId.trim()),
       });
     }
     rows.sort((a, b) => {
+      if (a.isUnread !== b.isUnread) {
+        return a.isUnread ? -1 : 1;
+      }
       if (b.sortTime !== a.sortTime) {
         return b.sortTime - a.sortTime;
       }
       return a.title.localeCompare(b.title);
     });
     return rows;
-  }, [groupThreads, orderedBuddyThreads]);
+  }, [
+    unreadGroupActivityIdSet,
+    unreadPeerSet,
+    visibleBuddyThreads,
+    visibleGroupThreads,
+  ]);
 
   const selectedBuddyThread = useMemo(
     () =>
@@ -1742,6 +2009,63 @@ export function BuddyChatTab({
   const selectedGroupMeta = useMemo(
     () => groupThreads.find((g) => g.activityId === groupActivityId) ?? null,
     [groupActivityId, groupThreads],
+  );
+
+  const deleteBuddyChatHistory = useCallback(
+    async (peerUsername: string) => {
+      const normalizedPeer = normalizeUsername(peerUsername);
+      if (!normalizedPeer) {
+        return;
+      }
+
+      void hideBuddyChatThread(peerUsername);
+      setHiddenBuddyPeerUsernames((current) =>
+        Array.from(new Set([...current.map(normalizeUsername), normalizedPeer])).filter(Boolean),
+      );
+      void markChatNotificationsReadByPeer(peerUsername);
+
+      if (
+        chatPanel === 'buddy' &&
+        normalizeUsername(buddyPeer || '') === normalizedPeer
+      ) {
+        setBuddyPeer(null);
+        setDraftMessage('');
+        setContactsPhase('list');
+      }
+
+      showAppNotice(
+        'Chat deleted',
+        'This conversation was removed from your chat list on this device.',
+      );
+    },
+    [buddyPeer, chatPanel],
+  );
+
+  const deleteGroupChatHistory = useCallback(
+    async (activityId: string) => {
+      const trimmedActivityId = activityId.trim();
+      if (!trimmedActivityId) {
+        return;
+      }
+
+      void hideGroupChatThread(trimmedActivityId);
+      setHiddenGroupActivityIds((current) =>
+        Array.from(new Set([...current, trimmedActivityId])),
+      );
+      void markChatNotificationsReadByActivityId(trimmedActivityId);
+
+      if (chatPanel === 'group' && groupActivityId === trimmedActivityId) {
+        setGroupActivityId(null);
+        setDraftMessage('');
+        setContactsPhase('list');
+      }
+
+      showAppNotice(
+        'Chat deleted',
+        'This group chat was removed from your chat list on this device.',
+      );
+    },
+    [chatPanel, groupActivityId],
   );
 
   const selectedBuddyThreadMessages = useMemo(() => {
@@ -1939,51 +2263,81 @@ export function BuddyChatTab({
                   style={styles.chatLoadingStateCard}
                 />
               </View>
-            ) : hasAnyConversation || pendingPeerUsername ? (
-              <Card style={{ padding: spacing.md, gap: spacing.sm }}>
+              ) : hasAnyConversation || pendingPeerUsername ? (
+              <View style={styles.chatThreadListSection}>
                 <Text style={styles.chatUnreadSummaryBody}>
                   Tap a contact to open the conversation.
                 </Text>
                 {unifiedContacts.length ? (
                   <View style={styles.chatThreadList}>
-                    {unifiedContacts.map((row) => (
-                      <Pressable
-                        key={row.key}
-                        onPress={() =>
-                          row.kind === 'buddy' && row.buddyPeer
-                            ? openBuddyChat(row.buddyPeer)
-                            : row.groupActivityId
-                              ? openGroupChat(row.groupActivityId)
-                              : undefined
-                        }
-                        style={styles.chatThreadCard}
-                      >
-                        {row.kind === 'buddy' ? (
-                          <Avatar
-                            label={row.title}
-                            size={40}
-                            borderColor={colors.primaryBorder}
-                          />
-                        ) : (
-                          <Users size={22} color={colors.primary} />
-                        )}
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.chatThreadName} numberOfLines={2}>
-                            {row.title}
-                          </Text>
-                          <Text style={styles.chatThreadPet} numberOfLines={1}>
-                            {row.subtitle}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    ))}
+                    {unifiedContacts.map((row, index) => {
+                      const isLastRow = index === unifiedContacts.length - 1;
+                      return (
+                        <Pressable
+                          key={row.key}
+                          onPress={() =>
+                            row.kind === 'buddy' && row.buddyPeer
+                              ? openBuddyChat(row.buddyPeer)
+                              : row.groupActivityId
+                                ? openGroupChat(row.groupActivityId)
+                                : undefined
+                          }
+                          style={({ pressed }) => [
+                            styles.chatThreadRow,
+                            !isLastRow && styles.chatThreadRowDivider,
+                            pressed && styles.chatThreadRowPressed,
+                          ]}
+                        >
+                          {row.kind === 'buddy' ? (
+                            <Avatar
+                              label={row.title}
+                              size={40}
+                              borderColor={colors.primaryBorder}
+                            />
+                          ) : (
+                            <Users size={22} color={colors.primary} />
+                          )}
+                          <View style={styles.chatThreadMain}>
+                            <Text style={styles.chatThreadName} numberOfLines={2}>
+                              {row.title}
+                            </Text>
+                            <Text style={styles.chatThreadPet} numberOfLines={1}>
+                              {row.subtitle}
+                            </Text>
+                          </View>
+                          <View style={styles.chatThreadActions}>
+                            {row.isUnread ? (
+                              <Badge label="Unread" variant="primary" />
+                            ) : null}
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Delete chat history"
+                              onPress={(event) => {
+                                event.stopPropagation();
+                                if (row.kind === 'buddy' && row.buddyPeer) {
+                                  void deleteBuddyChatHistory(row.buddyPeer);
+                                } else if (row.groupActivityId) {
+                                  void deleteGroupChatHistory(row.groupActivityId);
+                                }
+                              }}
+                              style={({ pressed }) => [
+                                styles.chatThreadDeleteButton,
+                                pressed && { opacity: 0.8 },
+                              ]}
+                            >
+                              <Trash2 size={16} color={colors.danger} />
+                            </Pressable>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 ) : (
                   <Text style={styles.chatUnreadSummaryBody}>
                     Swipe right on buddies or join a group activity in Find.
                   </Text>
                 )}
-              </Card>
+              </View>
             ) : (
               <View style={styles.chatEmptyStateCard}>
                 <Text style={styles.emptyStateTitle}>No contacts yet</Text>
@@ -2025,7 +2379,33 @@ export function BuddyChatTab({
             >
               {chatBoardTitle}
             </Text>
-            <View style={styles.chatConversationTopBarSide} />
+            <View style={styles.chatConversationTopBarSide}>
+              {chatPanel === 'buddy' && selectedBuddyThread ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete chat history"
+                  onPress={() => void deleteBuddyChatHistory(selectedBuddyThread.peerUsername)}
+                  style={({ pressed }) => [
+                    styles.chatConversationDeleteButton,
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <Trash2 size={18} color={colors.danger} />
+                </Pressable>
+              ) : chatPanel === 'group' && groupActivityId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete chat history"
+                  onPress={() => void deleteGroupChatHistory(groupActivityId)}
+                  style={({ pressed }) => [
+                    styles.chatConversationDeleteButton,
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <Trash2 size={18} color={colors.danger} />
+                </Pressable>
+              ) : null}
+            </View>
           </View>
 
           {chatPanel === 'buddy' && selectedBuddyThread ? (
@@ -2207,11 +2587,13 @@ function FindActivitiesTab({
   items,
   viewerProfile,
   authUserId,
+  resolvedUserLocation,
   isLoading = false,
 }: {
   items: ActivityItem[];
   viewerProfile: UserProfile;
   authUserId?: string | null;
+  resolvedUserLocation?: Coordinate | null;
   isLoading?: boolean;
 }) {
   const [filter, setFilter] = useState<'all' | 'weekend' | 'nearby' | 'playdate'>('all');
@@ -2246,7 +2628,11 @@ function FindActivitiesTab({
           ['Saturday', 'This Sunday', 'Next Saturday'].includes(activity.date),
         );
       case 'nearby':
-        return items.filter((activity) => isNearbyActivityDistance(activity.distance));
+        return items.filter((activity) =>
+          isNearbyActivityDistance(
+            formatActivityDistanceLabel(activity, resolvedUserLocation),
+          ),
+        );
       case 'playdate':
         return items.filter((activity) =>
           activity.type.toLowerCase().includes('play'),
@@ -2254,7 +2640,7 @@ function FindActivitiesTab({
       default:
         return items;
     }
-  }, [filter, items]);
+  }, [filter, items, resolvedUserLocation]);
 
   const visibleItems = filtered.slice(0, visibleCount);
 
@@ -2326,6 +2712,7 @@ function FindActivitiesTab({
                 activity={activity}
                 joined={joinedIds.includes(activity.id)}
                 isOwnActivity={activity.organizer === viewerProfile.username}
+                resolvedUserLocation={resolvedUserLocation}
                 onJoin={() => toggleJoin(activity)}
                 onViewDetails={() => setSelectedActivity(activity)}
               />
@@ -2604,6 +2991,8 @@ function PostBuddySearchTab({
     date: daysLabel,
     message: about.trim(),
     distance: travelDistanceLabel,
+    latitude: preferredAreaPoint?.lat ?? null,
+    longitude: preferredAreaPoint?.lng ?? null,
     posted,
     pace: paceLabel,
   });
@@ -3214,6 +3603,8 @@ function PostActivityTab({
       currentParticipants: 1,
       petRequirement: requirements ? requirements.replace(/-/g, ' ') : 'All pets welcome',
       distance: meetingPoint ? 'Map pinned' : 'New',
+      latitude: meetingPoint?.lat ?? null,
+      longitude: meetingPoint?.lng ?? null,
       image: selectedPhoto,
     });
     resetForm();
@@ -4349,12 +4740,16 @@ export function PetFriendlyMap({
 function NotificationRow({
   notification,
   onOpenChat,
+  onOpenGroupChat,
 }: {
   notification: NotificationItem;
   onOpenChat?: (peerUsername: string) => void;
+  onOpenGroupChat?: (activityId: string) => void;
 }) {
   const [following, setFollowing] = useState(false);
   const isMessageNotification = notification.type === 'message';
+  const isGroupMessage = notification.chatKind === 'group';
+  const chatThreadId = notification.chatThreadId?.trim() || '';
 
   return (
     <View style={styles.notificationRow}>
@@ -4368,13 +4763,19 @@ function NotificationRow({
       </View>
       {isMessageNotification ? (
         <AppButton
-          label="Chat"
+          label={isGroupMessage ? 'Open' : 'Chat'}
           icon={<MessageCircle size={14} color={colors.white} />}
           size="sm"
           onPress={
-            onOpenChat ? () => onOpenChat(notification.username) : undefined
+            isGroupMessage
+              ? onOpenGroupChat && chatThreadId
+                ? () => onOpenGroupChat(chatThreadId)
+                : undefined
+              : onOpenChat
+                ? () => onOpenChat(notification.username)
+                : undefined
           }
-          disabled={!onOpenChat}
+          disabled={isGroupMessage ? !onOpenGroupChat || !chatThreadId : !onOpenChat}
         />
       ) : notification.postImage ? (
         <Image source={{ uri: notification.postImage }} style={styles.notificationThumb} resizeMode="cover" />
@@ -4394,12 +4795,14 @@ function ActivityCard({
   activity,
   joined,
   isOwnActivity,
+  resolvedUserLocation,
   onJoin,
   onViewDetails,
 }: {
   activity: ActivityItem;
   joined: boolean;
   isOwnActivity: boolean;
+  resolvedUserLocation?: Coordinate | null;
   onJoin: () => void;
   onViewDetails: () => void;
 }) {
@@ -4408,6 +4811,7 @@ function ActivityCard({
   const fallbackDogImage = activity.organizerAvatar?.trim() || '';
   const activityImageUri = (activity.image || '').trim();
   const headerImageUri = !imageError && activityImageUri ? activityImageUri : fallbackDogImage;
+  const distanceLabel = formatActivityDistanceLabel(activity, resolvedUserLocation);
 
   return (
     <Card style={styles.activityCard}>
@@ -4426,7 +4830,7 @@ function ActivityCard({
             <Text style={styles.activityTitle}>{activity.title}</Text>
             <Badge label={activity.type} variant="primary" style={{ marginTop: 6 }} />
           </View>
-          <Badge label={activity.distance} variant="outline" />
+          <Badge label={distanceLabel} variant="outline" />
         </View>
 
         <View style={styles.activityOrganizerRow}>
@@ -4751,6 +5155,9 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   chatThreadList: {
+    gap: 0,
+  },
+  chatThreadListSection: {
     gap: spacing.sm,
   },
   chatUnreadSummaryCard: {
@@ -4778,15 +5185,36 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
-  chatThreadCard: {
+  chatThreadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: 0,
   },
-  chatThreadCardSelected: {
-    borderColor: colors.primary,
-    backgroundColor: '#F7F9FF',
+  chatThreadRowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  chatThreadRowPressed: {
+    opacity: 0.88,
+  },
+  chatThreadMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  chatThreadActions: {
+    alignItems: 'flex-end',
+    gap: 4,
+    marginLeft: spacing.xs,
+  },
+  chatThreadDeleteButton: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.dangerSoft,
   },
   chatScreenContent: {
     paddingBottom: spacing.xl,
@@ -4886,6 +5314,14 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  chatConversationDeleteButton: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.dangerSoft,
   },
   chatConversationTopBarTitle: {
     flex: 1,
@@ -5011,13 +5447,13 @@ const styles = StyleSheet.create({
   findCard: {
     padding: spacing.lg,
     gap: spacing.md,
-    position: 'relative',
+  },
+  findCardActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
   },
   findDeleteButton: {
-    position: 'absolute',
-    top: spacing.sm,
-    right: spacing.sm,
-    zIndex: 2,
+    alignSelf: 'flex-end',
   },
   findUserRow: {
     flexDirection: 'row',

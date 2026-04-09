@@ -43,8 +43,8 @@ export interface SelectOption {
   value: string;
 }
 
-const BRAND_LOGO_IMAGE = require('./assets/Brand Logo.png');
-const APP_LOGO_IMAGE = require('./assets/APP Logo.png');
+const BRAND_LOGO_IMAGE = require('./assets/brand-logo.png');
+const APP_LOGO_IMAGE = require('./assets/app-logo.png');
 
 export function AppRoot({
   children,

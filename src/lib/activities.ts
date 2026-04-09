@@ -146,6 +146,8 @@ export function mapActivityRowToItem(row: ActivityRowWithAuthor): ActivityItem {
     currentParticipants: Math.max(1, row.current_participants ?? 1),
     petRequirement: slugToLabel(row.pet_requirements, 'All pets welcome'),
     distance: distanceLabel(row.latitude, row.longitude, row.created_at),
+    latitude: row.latitude,
+    longitude: row.longitude,
     image: row.image_url?.trim() || undefined,
   };
 }
@@ -185,6 +187,8 @@ export function mapBuddyRowToPost(row: ActivityRowWithAuthor): BuddyPost {
     distance:
       metadataString(metadata, 'travelDistanceLabel') ||
       distanceLabel(row.latitude, row.longitude, row.created_at),
+    latitude: row.latitude,
+    longitude: row.longitude,
     posted: metadataString(metadata, 'postedLabel') || formatRelativeDiscoveryTime(row.created_at),
     pace: metadataString(metadata, 'paceLabel') || 'Flexible',
   };
@@ -205,6 +209,8 @@ export function activityItemToBuddyPost(item: ActivityItem): BuddyPost {
     date: item.date,
     message: item.description,
     distance: item.distance,
+    latitude: item.latitude,
+    longitude: item.longitude,
     posted: 'Community',
     pace: 'Meetup',
   };
