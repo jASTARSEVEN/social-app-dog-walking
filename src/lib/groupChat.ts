@@ -44,22 +44,9 @@ export async function fetchActivityGroupMessages(
     return [];
   }
 
-  const { data, error } = await supabase
-    .from('activity_group_messages')
-    .select(
-      `
-      id,
-      client_id,
-      activity_id,
-      sender_user_id,
-      sender_username,
-      body,
-      created_at
-    `,
-    )
-    .eq('activity_id', trimmed)
-    .order('created_at', { ascending: true })
-    .limit(400);
+  const { data, error } = await supabase.rpc('fetch_activity_group_messages', {
+    p_activity_id: trimmed,
+  });
 
   if (error) {
     if (isMissingSupabaseRelationError(error)) {
@@ -105,20 +92,19 @@ export async function appendActivityGroupMessage(
       ? senderRow.username.trim()
       : message.fromUsername.trim();
 
-  const { error } = await supabase.from('activity_group_messages').insert({
-    client_id: message.id,
-    activity_id: activityId,
-    sender_user_id: senderUserId,
-    sender_username: senderUsername,
-    body,
-    created_at: new Date(message.createdAt).toISOString(),
+  const { error, data } = await supabase.rpc('insert_activity_group_message', {
+    p_client_id: message.id,
+    p_activity_id: activityId,
+    p_sender_username: senderUsername,
+    p_body: body,
+    p_created_at: new Date(message.createdAt).toISOString(),
   });
 
   if (error && isMissingSupabaseRelationError(error)) {
     return false;
   }
 
-  return !error;
+  return !error && data === true;
 }
 
 export function mapRealtimeGroupChatMessage(

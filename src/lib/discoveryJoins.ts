@@ -6,15 +6,10 @@ import {
 } from './supabase';
 import { loadJoinedActivityPostIds } from '../localPersistence';
 
-type ActivityEmbed = {
-  id?: string;
+type JoinRow = {
+  activity_id: string;
   kind?: string | null;
   title?: string | null;
-} | null;
-
-type JoinWithActivity = {
-  activity_id: string;
-  community_activities?: ActivityEmbed;
 };
 
 export type JoinedGroupActivity = {
@@ -27,7 +22,7 @@ const JOINS_READ_CACHE_TTL_MS = 25_000;
 let joinsReadCache: {
   userId: string;
   expiresAt: number;
-  rows: JoinWithActivity[];
+  rows: JoinRow[];
 } | null = null;
 
 function clearDiscoveryJoinsReadCache(): void {
@@ -41,7 +36,7 @@ export function invalidateDiscoveryJoinsReadCache(): void {
 
 async function loadDiscoveryJoinRowsForUser(
   userId: string,
-): Promise<JoinWithActivity[]> {
+): Promise<JoinRow[]> {
   const now = Date.now();
   if (
     joinsReadCache &&
@@ -51,15 +46,9 @@ async function loadDiscoveryJoinRowsForUser(
     return joinsReadCache.rows;
   }
 
-  const { data, error } = await supabase
-    .from('discovery_joins')
-    .select(
-      `
-      activity_id,
-      community_activities ( id, kind, title )
-    `,
-    )
-    .eq('user_id', userId);
+  const { data, error } = await supabase.rpc(
+    'fetch_my_discovery_joined_activities',
+  );
 
   if (error) {
     if (isMissingSupabaseRelationError(error)) {
@@ -68,7 +57,7 @@ async function loadDiscoveryJoinRowsForUser(
     return [];
   }
 
-  const rows = (data ?? []) as JoinWithActivity[];
+  const rows = (data ?? []) as JoinRow[];
   joinsReadCache = {
     userId,
     expiresAt: now + JOINS_READ_CACHE_TTL_MS,
@@ -173,9 +162,7 @@ export async function fetchMyDiscoveryJoinedActivityIds(
   const groupIds: string[] = [];
 
   for (const row of data) {
-    const ca = row.community_activities;
-    const activity = Array.isArray(ca) ? ca[0] : ca;
-    const kind = activity?.kind;
+    const kind = row.kind;
     if (kind === 'buddy') {
       buddyIds.push(row.activity_id);
     } else if (kind === 'activity') {
@@ -208,14 +195,12 @@ export async function fetchJoinedGroupActivitiesForChat(
   if (userId) {
     const data = await loadDiscoveryJoinRowsForUser(userId);
     for (const row of data) {
-      const ca = row.community_activities;
-      const activity = Array.isArray(ca) ? ca[0] : ca;
-      if (!activity?.id || activity.kind !== 'activity') {
+      if (!row.activity_id || row.kind !== 'activity') {
         continue;
       }
-      outById.set(activity.id, {
-        activityId: activity.id,
-        title: activity.title?.trim() || 'Group activity',
+      outById.set(row.activity_id, {
+        activityId: row.activity_id,
+        title: row.title?.trim() || 'Group activity',
       });
     }
   }
