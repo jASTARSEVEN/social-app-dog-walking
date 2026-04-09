@@ -833,8 +833,7 @@ export function AppModal({
   scrollable?: boolean;
 }) {
   const modalCard = (
-    <Pressable
-      onPress={(event) => event.stopPropagation()}
+    <View
       style={[
         styles.modalCard,
         presentation === 'sheet' ? styles.modalSheet : styles.modalCenter,
@@ -842,7 +841,7 @@ export function AppModal({
     >
       {presentation === 'sheet' ? <View style={styles.modalHandle} /> : null}
       {children}
-    </Pressable>
+    </View>
   );
 
   return (

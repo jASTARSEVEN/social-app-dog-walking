@@ -1410,23 +1410,16 @@ export function BuddyChatTab({
   useEffect(() => {
     let cancelled = false;
     invalidateDiscoveryJoinsReadCache();
-    void Promise.all([
+    void Promise.allSettled([
       loadBuddyChatMessages(authUserId),
       fetchBuddyLikeContactsMerged(authUserId),
       fetchJoinedGroupActivitiesForChat(authUserId),
     ])
-      .then(([buddyMsgs, contacts, groups]) => {
+      .then(([buddyMsgsResult, contactsResult, groupsResult]) => {
         if (cancelled) return;
-        setMessages(buddyMsgs);
-        setBuddyContacts(contacts);
-        setGroupThreads(groups);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setMessages([]);
-        setBuddyContacts([]);
-        setGroupThreads([]);
+        setMessages(buddyMsgsResult.status === 'fulfilled' ? buddyMsgsResult.value : []);
+        setBuddyContacts(contactsResult.status === 'fulfilled' ? contactsResult.value : []);
+        setGroupThreads(groupsResult.status === 'fulfilled' ? groupsResult.value : []);
         setLoading(false);
       });
     return () => {
@@ -1560,10 +1553,18 @@ export function BuddyChatTab({
     const s = new Set(
       buddyContacts.map((c) => normalizeUsername(c.peerUsername)),
     );
+    // Always allow peers from real message threads, even when likes/joins
+    // sync fails (e.g. missing or misconfigured discovery tables).
+    for (const message of messages) {
+      const fromKey = normalizeUsername(message.fromUsername);
+      const toKey = normalizeUsername(message.toUsername);
+      if (fromKey === viewerKey && toKey) s.add(toKey);
+      if (toKey === viewerKey && fromKey) s.add(fromKey);
+    }
     const focus = focusPeerUsername?.trim();
     if (focus) s.add(normalizeUsername(focus));
     return s;
-  }, [buddyContacts, focusPeerUsername]);
+  }, [buddyContacts, focusPeerUsername, messages, viewerKey]);
 
   const threadSummaries = useMemo<BuddyChatThreadSummary[]>(() => {
     const viewer = viewerKey;
@@ -1782,6 +1783,9 @@ export function BuddyChatTab({
       : showComposer
         ? chatComposerBottom + Math.max(composerHeight, 64) + spacing.xs
         : layout.contentBottomInset;
+  const chatMessagesBottomInset = showComposer
+    ? chatComposerBottom + Math.max(composerHeight, 64) + spacing.sm
+    : spacing.sm;
 
   const scrollChatToBottom = useCallback((animated = true) => {
     requestAnimationFrame(() => {
@@ -2028,11 +2032,12 @@ export function BuddyChatTab({
             <ScrollView
               ref={messagesScrollRef}
               style={styles.chatMessagesScrollFlex}
-              contentContainerStyle={
+              contentContainerStyle={[
                 selectedBuddyThreadMessages.length
                   ? styles.chatMessagesList
-                  : styles.chatMessagesListEmpty
-              }
+                  : styles.chatMessagesListEmpty,
+                { paddingBottom: chatMessagesBottomInset },
+              ]}
               onContentSizeChange={() => {
                 if (selectedBuddyThreadMessages.length > 0) {
                   scrollChatToBottom(true);
@@ -2085,11 +2090,12 @@ export function BuddyChatTab({
             <ScrollView
               ref={messagesScrollRef}
               style={styles.chatMessagesScrollFlex}
-              contentContainerStyle={
+              contentContainerStyle={[
                 groupMessages.length
                   ? styles.chatMessagesList
-                  : styles.chatMessagesListEmpty
-              }
+                  : styles.chatMessagesListEmpty,
+                { paddingBottom: chatMessagesBottomInset },
+              ]}
               onContentSizeChange={() => {
                 if (groupMessages.length > 0) {
                   scrollChatToBottom(true);
@@ -2450,10 +2456,22 @@ function PostBuddySearchTab({
   const [lookingFor, setLookingFor] = useState<string>();
   const [selectedPhoto, setSelectedPhoto] = useState<string>();
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [preferredAreaPoint, setPreferredAreaPoint] = useState<DraftMapLocation | null>(null);
+  const gpsLocation = useGpsLocation();
+  const approximateWebLocation = useApproximateWebLocation();
   const galleryImages = useMemo(
     () => buildGalleryImages(viewerProfile),
     [viewerProfile],
   );
+  const resolvedPreferredAreaLocation =
+    gpsLocation.currentLocation ?? approximateWebLocation.approximateLocation;
+  const preferredAreaDraftPin = preferredAreaPoint
+    ? {
+        latitude: preferredAreaPoint.lat,
+        longitude: preferredAreaPoint.lng,
+      }
+    : null;
   const primaryPet = viewerProfile.pets[0];
   const petSizeLabel =
     petSize === 'small'
@@ -2488,10 +2506,80 @@ function PostBuddySearchTab({
     );
   };
 
+  const syncPreferredAreaPoint = (
+    coordinate: Coordinate,
+    options?: { nextLabel?: string; replaceLocationText?: boolean },
+  ) => {
+    const nextPoint = createDraftMapLocation(coordinate, options?.nextLabel);
+    setPreferredAreaPoint(nextPoint);
+    if (options?.replaceLocationText || !location.trim()) {
+      setLocation(nextPoint.label);
+    }
+    return nextPoint;
+  };
+
+  const handleLocationChange = (nextLocation: string) => {
+    setLocation(nextLocation);
+    if (
+      preferredAreaPoint &&
+      nextLocation.trim().toLowerCase() !== preferredAreaPoint.label.trim().toLowerCase()
+    ) {
+      setPreferredAreaPoint(null);
+    }
+  };
+
+  const resolvePreferredAreaLabel = async (
+    coordinate: Coordinate,
+    replaceLocationText = false,
+  ) => {
+    const nextPoint = syncPreferredAreaPoint(coordinate, {
+      replaceLocationText,
+    });
+    const label = await reverseGeocodeCoordinate(coordinate);
+
+    setPreferredAreaPoint((current) => {
+      if (!current || current.lat !== nextPoint.lat || current.lng !== nextPoint.lng) {
+        return current;
+      }
+      return {
+        ...current,
+        label,
+      };
+    });
+
+    setLocation((current) =>
+      current.trim() && !replaceLocationText && current !== nextPoint.label
+        ? current
+        : label,
+    );
+  };
+
+  const handlePreferredAreaMapPress = (coordinate: Coordinate) => {
+    void resolvePreferredAreaLabel(coordinate);
+  };
+
+  const handleUseCurrentPreferredArea = async () => {
+    const nextLocation =
+      resolvedPreferredAreaLocation ?? (await gpsLocation.requestCurrentLocation());
+
+    if (!nextLocation) {
+      const reason =
+        gpsLocation.locationError ??
+        approximateWebLocation.approximateLocationError ??
+        'Allow location access and make sure GPS is enabled to use your current position.';
+      showAppNotice('Location unavailable', reason);
+      return;
+    }
+
+    setShowLocationPicker(false);
+    void resolvePreferredAreaLabel(nextLocation, true);
+  };
+
   const resetForm = () => {
     setTitle('');
     setAbout('');
     setLocation('');
+    setPreferredAreaPoint(null);
     setSelectedDays([]);
     setPetType(undefined);
     setPetSize(undefined);
@@ -2529,8 +2617,8 @@ function PostBuddySearchTab({
     activityDate: daysLabel || undefined,
     activityTime: walkTimeLabel || undefined,
     locationText: location.trim(),
-    latitude: null,
-    longitude: null,
+    latitude: preferredAreaPoint?.lat ?? null,
+    longitude: preferredAreaPoint?.lng ?? null,
     maxParticipants: null,
     petRequirements: lookingFor,
     imageUrl: petImage || undefined,
@@ -2544,6 +2632,7 @@ function PostBuddySearchTab({
       walkTime: walkTimeLabel || '',
       travelDistanceLabel,
       paceLabel,
+      preferredAreaLabel: preferredAreaPoint?.label || '',
     },
   });
 
@@ -2707,10 +2796,19 @@ function PostBuddySearchTab({
         <InputField
           label="Preferred Area *"
           value={location}
-          onChangeText={setLocation}
+          onChangeText={handleLocationChange}
           placeholder="Enter your area or neighborhood"
           icon={<MapPin size={16} color={colors.textSoft} />}
         />
+        <Pressable style={styles.mapPreview} onPress={() => setShowLocationPicker(true)}>
+          <MapPin size={28} color={colors.textSoft} />
+          <Text style={styles.mapPreviewText}>
+            {preferredAreaPoint?.label || 'Tap to set preferred area on the map'}
+          </Text>
+          <Text style={styles.mapPreviewSubtext}>
+            {preferredAreaPoint ? 'Pinned for this buddy search' : 'You can also keep using the area field only'}
+          </Text>
+        </Pressable>
 
         <SelectField
           label="Distance Willing to Travel"
@@ -2829,6 +2927,48 @@ function PostBuddySearchTab({
             </View>
           )}
         </ScrollView>
+      </AppModal>
+
+      <AppModal
+        visible={showLocationPicker}
+        onClose={() => setShowLocationPicker(false)}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Pick a preferred area pin</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Tap the map to place a pin or use your current location.
+        </Text>
+        <AppButton
+          label="Use Current Location"
+          variant="outline"
+          fullWidth
+          disabled={
+            approximateWebLocation.isLoadingApproximateLocation &&
+            !resolvedPreferredAreaLocation
+          }
+          onPress={() => void handleUseCurrentPreferredArea()}
+        />
+        <DiscoveryLocationBanner
+          exactLocation={gpsLocation.currentLocation}
+          exactLocationError={gpsLocation.locationError}
+          approximateLocation={approximateWebLocation.approximateLocation}
+          approximateLocationError={approximateWebLocation.approximateLocationError}
+          isLoadingApproximateLocation={approximateWebLocation.isLoadingApproximateLocation}
+          style={{ marginTop: spacing.sm }}
+        />
+        <AppMap
+          style={styles.mapPickerCanvas}
+          markers={[]}
+          draftPin={preferredAreaDraftPin}
+          onMapPress={handlePreferredAreaMapPress}
+          userLocation={resolvedPreferredAreaLocation}
+          showsUserLocation={Boolean(resolvedPreferredAreaLocation)}
+        />
+        <Text style={styles.mapPickerHelperText}>
+          {preferredAreaPoint
+            ? `Selected: ${preferredAreaPoint.label}`
+            : 'Tap anywhere on the map to place your preferred area pin.'}
+        </Text>
       </AppModal>
     </>
   );
@@ -4757,6 +4897,7 @@ const styles = StyleSheet.create({
   chatMessagesList: {
     gap: spacing.sm,
     paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
     flexGrow: 1,
     justifyContent: 'flex-end',
   },
