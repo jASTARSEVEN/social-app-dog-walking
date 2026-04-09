@@ -1,10 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import Constants from 'expo-constants';
-import { supabaseAuthStorage } from './supabaseAuthStorage';
-
-type Extra = {
-  supabaseUrl?: string;
-  supabaseAnonKey?: string;
+const embeddedPublicConfig = require('../../embeddedPublicConfig') as {
+  EXPO_PUBLIC_SUPABASE_URL?: string;
+  EXPO_PUBLIC_SUPABASE_ANON_KEY?: string;
 };
 
 type SupabaseClientInstance = any;
@@ -12,12 +10,31 @@ type GlobalSupabaseState = typeof globalThis & {
   __pawchioSupabaseClient?: SupabaseClientInstance;
 };
 
-const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
+function firstDefined(...values: Array<string | undefined | null>): string {
+  for (const value of values) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed.length > 0) {
+        return trimmed;
+      }
+    }
+  }
 
-const supabaseUrl =
-  process.env.EXPO_PUBLIC_SUPABASE_URL ?? extra.supabaseUrl ?? '';
-const supabaseAnonKey =
-  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? extra.supabaseAnonKey ?? '';
+  return '';
+}
+
+const expoExtra = Constants.expoConfig?.extra as
+  | { supabaseUrl?: string; supabaseAnonKey?: string }
+  | undefined;
+
+const supabaseUrl = firstDefined(
+  expoExtra?.supabaseUrl,
+  embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_URL,
+);
+const supabaseAnonKey = firstDefined(
+  expoExtra?.supabaseAnonKey,
+  embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+);
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 

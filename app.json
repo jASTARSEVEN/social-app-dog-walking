@@ -8,7 +8,10 @@
     "icon": "./src/assets/ico.png",
     "ios": {
       "bundleIdentifier": "com.pawchio.app",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.pawchio.app",
@@ -18,6 +21,14 @@
         "backgroundColor": "#FFFFFF"
       }
     },
-    "assetBundlePatterns": ["src/assets/**/*"]
+    "assetBundlePatterns": [
+      "src/assets/**/*"
+    ],
+    "extra": {
+      "googleMapsConfigured": false,
+      "eas": {
+        "projectId": "7cb30053-6acc-49f2-8f51-cc1229c3357c"
+      }
+    }
   }
 }

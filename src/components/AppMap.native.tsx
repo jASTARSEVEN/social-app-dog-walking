@@ -103,16 +103,11 @@ export function AppMap({
     mapRef.current.animateToRegion(nextRegion, 180);
   };
 
+  // iOS should use Apple Maps (default provider). Only force Google on Android when key exists.
   const nativeGoogleProvider =
-    Platform.OS === 'android'
-      ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY
-        ? PROVIDER_GOOGLE
-        : undefined
-      : Platform.OS === 'ios'
-        ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_API_KEY
-          ? PROVIDER_GOOGLE
-          : undefined
-        : undefined;
+    Platform.OS === 'android' && process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY
+      ? PROVIDER_GOOGLE
+      : undefined;
 
   return (
     <View style={[styles.container, style]}>
@@ -163,7 +158,7 @@ export function AppMap({
           <Polyline coordinates={route} strokeColor={colors.primary} strokeWidth={4} />
         ) : null}
       </MapView>
-
+        
       {showZoomControls ? (
         <View pointerEvents="box-none" style={styles.zoomControlsWrap}>
           <Pressable
