@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   BuddyPost,
   BuddyChatMessage,
+  BuddyLikeContact,
   DistanceUnit,
   MapMarker,
   NotificationItem,
@@ -22,6 +23,8 @@ const CUSTOM_MAP_MARKERS_STORAGE_MODE_KEY =
 const CUSTOM_MAP_MARKERS_SUPABASE_SOURCE = 'supabase-source-of-truth';
 const JOINED_BUDDY_POST_IDS_KEY = 'pawchio_joined_buddy_post_ids';
 const JOINED_BUDDY_USERNAMES_KEY = 'pawchio_joined_buddy_usernames';
+const JOINED_ACTIVITY_POST_IDS_KEY = 'pawchio_joined_activity_post_ids';
+const BUDDY_LIKE_CONTACTS_KEY = 'pawchio_buddy_like_contacts_v1';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
 const READ_CHAT_NOTIFICATION_IDS_KEY = 'pawchio_read_chat_notification_ids';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
@@ -502,6 +505,38 @@ export async function setJoinedBuddyUsernames(
   return deduped;
 }
 
+export async function loadJoinedActivityPostIds(): Promise<string[]> {
+  return readJson<string[]>(JOINED_ACTIVITY_POST_IDS_KEY, []);
+}
+
+export async function setJoinedActivityPostIds(
+  nextIds: string[],
+): Promise<string[]> {
+  const deduped = Array.from(new Set(nextIds));
+  await AsyncStorage.setItem(
+    JOINED_ACTIVITY_POST_IDS_KEY,
+    JSON.stringify(deduped),
+  );
+  return deduped;
+}
+
+export async function loadBuddyLikeContacts(): Promise<BuddyLikeContact[]> {
+  return readJson<BuddyLikeContact[]>(BUDDY_LIKE_CONTACTS_KEY, []);
+}
+
+export async function appendBuddyLikeContact(
+  entry: BuddyLikeContact,
+): Promise<BuddyLikeContact[]> {
+  const current = await loadBuddyLikeContacts();
+  const peerKey = entry.peerUsername.trim().toLowerCase();
+  const withoutPeer = current.filter(
+    (c) => c.peerUsername.trim().toLowerCase() !== peerKey,
+  );
+  const next = [entry, ...withoutPeer].slice(0, 200);
+  await AsyncStorage.setItem(BUDDY_LIKE_CONTACTS_KEY, JSON.stringify(next));
+  return next;
+}
+
 export async function loadNotifications(): Promise<NotificationItem[]> {
   return readJson<NotificationItem[]>(NOTIFICATIONS_KEY, []);
 }
@@ -697,6 +732,8 @@ function buddyChatRowToMessage(row: BuddyChatDbRow): BuddyChatMessage {
   };
 }
 
+const BUDDY_CHAT_FETCH_LIMIT = 120;
+
 async function fetchBuddyChatMessagesFromSupabase(
   authUserId?: string | null,
 ): Promise<BuddyChatMessage[]> {
@@ -727,7 +764,7 @@ async function fetchBuddyChatMessagesFromSupabase(
     )
     .or(`sender_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
     .order('created_at', { ascending: true })
-    .limit(300);
+    .limit(BUDDY_CHAT_FETCH_LIMIT);
 
   if (error) {
     throw new Error(error.message ?? 'Could not load buddy chats.');

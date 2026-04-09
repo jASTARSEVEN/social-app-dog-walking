@@ -106,6 +106,23 @@ export interface BuddyChatMessage {
   createdAt: number;
 }
 
+/** Group thread message (Find → Activities you joined). */
+export interface GroupChatMessage {
+  id: string;
+  activityId: string;
+  fromUsername: string;
+  body: string;
+  createdAt: number;
+}
+
+/** Buddy appears in Chat after swipe-right like (1:1), not from Join Walk. */
+export type BuddyLikeContact = {
+  postId: string;
+  peerUsername: string;
+  peerAvatar?: string;
+  likedAt: number;
+};
+
 /** Recorded when two users mutually like each other (swipe match). */
 export interface SwipeMatch {
   peerUsername: string;

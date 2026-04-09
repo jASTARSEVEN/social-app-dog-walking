@@ -301,6 +301,9 @@ export type FetchDiscoveryResult =
   | { ok: true; activityItems: ActivityItem[]; buddyPosts: BuddyPost[] }
   | { ok: false; message: string };
 
+/** Cap rows and avoid `users.pets` (JSONB) in the embed — it duplicates huge blobs per post and can yield 10MB+ responses. */
+const COMMUNITY_DISCOVERY_FETCH_LIMIT = 250;
+
 export async function fetchPublishedCommunityDiscoveryFromSupabase(
   authUserId?: string | null,
 ): Promise<FetchDiscoveryResult> {
@@ -337,11 +340,12 @@ export async function fetchPublishedCommunityDiscoveryFromSupabase(
       current_participants,
       created_at,
       metadata,
-      users ( username, avatar, pets )
+      users ( username, avatar )
     `,
     )
-  .eq('status', 'published')
-  .order('created_at', { ascending: false });
+    .eq('status', 'published')
+    .order('created_at', { ascending: false })
+    .limit(COMMUNITY_DISCOVERY_FETCH_LIMIT);
 
   if (error) {
     return {

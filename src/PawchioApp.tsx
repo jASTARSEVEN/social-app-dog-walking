@@ -86,6 +86,7 @@ export default function PawchioApp() {
   const [showWalkingTracker, setShowWalkingTracker] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [chatPeerUsername, setChatPeerUsername] = useState<string | null>(null);
+  const [chatDataRefreshKey, setChatDataRefreshKey] = useState(0);
   const [viewingProfile, setViewingProfile] = useState<{
     username: string;
     avatar: string;
@@ -445,6 +446,9 @@ export default function PawchioApp() {
   }, [feedPosts, viewingProfile]);
 
   const handleTabChange = (tab: BottomTab) => {
+    if (tab === 'chat') {
+      setChatDataRefreshKey((k) => k + 1);
+    }
     setActiveTab(tab);
     setChatPeerUsername(null);
     setShowWalkingTracker(false);
@@ -706,6 +710,7 @@ export default function PawchioApp() {
             viewerProfile={userProfile}
             onOpenChat={(peerUsername) => {
               setChatPeerUsername(peerUsername);
+              setChatDataRefreshKey((k) => k + 1);
               setActiveTab('chat');
             }}
             authUserId={supabaseAuthUserId}
@@ -716,6 +721,7 @@ export default function PawchioApp() {
           <BuddyChatTab
             viewerProfile={userProfile}
             focusPeerUsername={chatPeerUsername}
+            chatDataRefreshKey={chatDataRefreshKey}
             onOpenBuddies={() => setActiveTab('find')}
             onActivePeerChange={handleActiveChatPeerChange}
             unreadPeerUsernames={chatUnreadPeerUsernames}
@@ -740,6 +746,7 @@ export default function PawchioApp() {
             onBack={() => setActiveTab('home')}
             onOpenChat={(peerUsername) => {
               setChatPeerUsername(peerUsername);
+              setChatDataRefreshKey((k) => k + 1);
               setActiveTab('chat');
             }}
           />
