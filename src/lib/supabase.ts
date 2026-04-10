@@ -6,27 +6,10 @@ import embeddedPublicConfig from '../../embeddedPublicConfig.js';
 type SupabaseClientInstance = any;
 type GlobalSupabaseState = typeof globalThis & {
   __pawchioSupabaseClient?: SupabaseClientInstance;
-};
+}; 
 
-function firstDefined(...values: Array<string | undefined | null>): string {
-  for (const value of values) {
-    if (typeof value === 'string') {
-      const trimmed = value.trim();
-      if (trimmed.length > 0) {
-        return trimmed;
-      }
-    }
-  }
-
-  return '';
-}
-
-const supabaseUrl = firstDefined( 
-  embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_URL,
-);
-const supabaseAnonKey = firstDefined( 
-  embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_ANON_KEY,
-);
+const supabaseUrl = embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
