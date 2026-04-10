@@ -1,11 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import Constants from 'expo-constants';
 
-type Extra = {
-  supabaseUrl?: string;
-  supabaseAnonKey?: string;
-};
+import embeddedPublicConfig from '../../embeddedPublicConfig.js';
 
 type SupabaseClientInstance = any;
 type GlobalSupabaseState = typeof globalThis & {
@@ -25,15 +21,11 @@ function firstDefined(...values: Array<string | undefined | null>): string {
   return '';
 }
 
-const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
-
-const supabaseUrl = firstDefined(
-  process.env.EXPO_PUBLIC_SUPABASE_URL,
-  extra.supabaseUrl,
+const supabaseUrl = firstDefined( 
+  embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_URL,
 );
-const supabaseAnonKey = firstDefined(
-  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
-  extra.supabaseAnonKey,
+const supabaseAnonKey = firstDefined( 
+  embeddedPublicConfig.EXPO_PUBLIC_SUPABASE_ANON_KEY,
 );
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
