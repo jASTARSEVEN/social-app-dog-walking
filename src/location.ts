@@ -225,8 +225,8 @@ export async function watchDeviceLocation(
     {
       accuracy: Location.Accuracy.BestForNavigation,
       distanceInterval: 5,
-      // Slightly faster callbacks help distance sum smoothly while walking.
-      timeInterval: 2000,
+      // 3s updates keep path detail while reducing jitter and battery usage.
+      timeInterval: 3000,
       mayShowUserSettingsDialog: true,
     },
     (location) => {

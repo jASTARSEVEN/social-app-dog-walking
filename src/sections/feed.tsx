@@ -46,6 +46,7 @@ import {
   loadBlockedUsernames,
   loadWalkHistory,
 } from '../localPersistence';
+import { badgeProgress } from '../constants/profileBadges';
 import { Post, PostCommentItem } from '../types';
 import { colors, layout, platform, radius, shadows, spacing, typography } from '../theme';
 import {
@@ -134,6 +135,7 @@ export function HomeFeed({
     lifetimeDistanceKm: 0,
     weeklyProgressKm: 0,
   });
+  const [recentBadges, setRecentBadges] = useState<string[]>([]);
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const currentScrollY = event.nativeEvent.contentOffset.y;
@@ -158,7 +160,9 @@ export function HomeFeed({
       if (cancelled) return;
 
       setBlockedUsernames(blocked);
-      setWalkStatsKm(computeWalkStatsKm(history));
+      const nextWalkStats = computeWalkStatsKm(history);
+      setWalkStatsKm(nextWalkStats);
+      setRecentBadges(computeRecentUnlockedBadges(nextWalkStats.lifetimeDistanceKm));
     })();
 
     return () => {
@@ -239,7 +243,7 @@ export function HomeFeed({
                     lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
                     weeklyProgress={walkStatsKm.weeklyProgressKm}
                     weeklyGoal={25}
-                    recentBadges={['🏃', '⚡', '🔥']}
+                    recentBadges={recentBadges}
                     collapseProgress={collapseProgress}
                     onPress={onExpandWalking}
                   />
@@ -379,7 +383,7 @@ export function HomeFeed({
           lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
           weeklyProgress={walkStatsKm.weeklyProgressKm}
           weeklyGoal={25}
-          recentBadges={['🏃', '⚡', '🔥']}
+          recentBadges={recentBadges}
           collapseProgress={collapseProgress}
           onPress={onExpandWalking}
         />
@@ -894,6 +898,14 @@ function startOfLocalWeekMonday(date: Date) {
   d.setDate(d.getDate() - diff);
   d.setHours(0, 0, 0, 0);
   return d;
+}
+
+function computeRecentUnlockedBadges(lifetimeDistanceKm: number) {
+  const unlocked = badgeProgress
+    .filter((badge) => lifetimeDistanceKm >= badge.distance)
+    .map((badge) => badge.icon);
+
+  return unlocked.slice(-3);
 }
 
 function emojiBadgeToConfig(emoji: string) {

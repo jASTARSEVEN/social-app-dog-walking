@@ -13,6 +13,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
   type StyleProp,
@@ -1072,7 +1073,7 @@ export function FindPage({
 
       setIsLoadingDiscovery(true);
       try {
-        const result = await fetchPublishedCommunityDiscoveryFromSupabase(authUserId);
+        const result = await fetchPublishedCommunityDiscoveryFromSupabase();
         if (cancelled) return;
 
         if (result.ok) {
@@ -1291,6 +1292,9 @@ function FindBuddiesTab({
   const [likedSwipeIds, setLikedSwipeIds] = useState<Set<string>>(() => new Set());
   const [matchUsernames, setMatchUsernames] = useState<Set<string>>(() => new Set());
   const [incomingSwipeUsernames, setIncomingSwipeUsernames] = useState<Set<string>>(() => new Set());
+  const [chatHistoryPeerKeys, setChatHistoryPeerKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const matchedPeerKeys = useMemo(
     () => new Set(Array.from(matchUsernames).map(normalizeUsername)),
@@ -1310,7 +1314,17 @@ function FindBuddiesTab({
       loadSwipeLikedPostIds(),
       loadSwipeMatches(),
       loadSwipeIncomingUsernames(),
-    ]).then(([joined, storedBuddyUsernames, passed, liked, matches, incoming]) => {
+      loadBuddyChatMessages(authUserId),
+    ]).then(
+      ([
+        joined,
+        storedBuddyUsernames,
+        passed,
+        liked,
+        matches,
+        incoming,
+        messages,
+      ]) => {
       if (cancelled) return;
       setJoinedIds(joined);
       setJoinedBuddyUsernamesState(storedBuddyUsernames);
@@ -1318,11 +1332,26 @@ function FindBuddiesTab({
       setLikedSwipeIds(new Set(liked));
       setMatchUsernames(new Set(matches.map((m) => m.peerUsername)));
       setIncomingSwipeUsernames(new Set(incoming));
-    });
+
+      const viewerKey = normalizeUsername(viewerProfile.username);
+      const peerKeys = new Set<string>();
+      for (const message of messages) {
+        const fromKey = normalizeUsername(message.fromUsername);
+        const toKey = normalizeUsername(message.toUsername);
+        if (fromKey && fromKey !== viewerKey) {
+          peerKeys.add(fromKey);
+        }
+        if (toKey && toKey !== viewerKey) {
+          peerKeys.add(toKey);
+        }
+      }
+      setChatHistoryPeerKeys(peerKeys);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authUserId, viewerProfile.username]);
 
   useEffect(() => {
     if (!joinedIds.length || joinedBuddyUsernames.length > 0 || !posts.length) {
@@ -1360,10 +1389,12 @@ function FindBuddiesTab({
           !isSameUsername(post.username, viewerProfile.username) &&
           !joinedIds.includes(post.id) &&
           !matchedPeerKeys.has(normalizeUsername(post.username)) &&
+          !chatHistoryPeerKeys.has(normalizeUsername(post.username)) &&
           !passedSwipeIds.has(post.id) &&
           !likedSwipeIds.has(post.id),
       ),
     [
+      chatHistoryPeerKeys,
       filtered,
       joinedIds,
       matchedPeerKeys,
@@ -1371,6 +1402,15 @@ function FindBuddiesTab({
       likedSwipeIds,
       viewerProfile.username,
     ],
+  );
+  const listBuddyPosts = useMemo(
+    () =>
+      filtered.filter(
+        (post) =>
+          isSameUsername(post.username, viewerProfile.username) ||
+          !chatHistoryPeerKeys.has(normalizeUsername(post.username)),
+      ),
+    [chatHistoryPeerKeys, filtered, viewerProfile.username],
   );
 
   const handleSwipeComplete = async (post: BuddyPost, direction: 'left' | 'right') => {
@@ -1461,9 +1501,9 @@ function FindBuddiesTab({
               onSwipeComplete={handleSwipeComplete}
             />
 
-            {filtered.length ? (
+            {listBuddyPosts.length ? (
               <View style={styles.cardStack}>
-                {filtered.map((post) => {
+                {listBuddyPosts.map((post) => {
                   const joined = joinedIds.includes(post.id);
                   const isOwnPost = isSameUsername(post.username, viewerProfile.username);
                   const isDeleting = deletingPostId === post.id;
@@ -2273,7 +2313,8 @@ export function BuddyChatTab({
     }
   }, [chatPanel, onActivePeerChange, selectedBuddyThread?.peerUsername]);
 
-  const chatComposerBottom = Math.max(insets.bottom - 2, 0);
+  // Keep composer docked directly above the bottom menu without an extra gap.
+  const chatComposerBottom = 0;
   const showComposer =
     !loading &&
     !chatSelectionMode &&
@@ -3032,6 +3073,9 @@ function PostBuddySearchTab({
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [preferredAreaPoint, setPreferredAreaPoint] = useState<DraftMapLocation | null>(null);
+  const titleInputRef = useRef<TextInput | null>(null);
+  const aboutInputRef = useRef<TextInput | null>(null);
+  const locationInputRef = useRef<TextInput | null>(null);
   const publishLockRef = useRef(false);
   const preferredAreaRequestRef = useRef(0);
   const gpsLocation = useGpsLocation();
@@ -3276,7 +3320,17 @@ function PostBuddySearchTab({
       <Card style={styles.formCard}>
         <Text style={styles.formTitle}>Buddy search details</Text>
 
-        <InputField label="Post title *" value={title} onChangeText={setTitle} placeholder="Example: Looking for a morning walking buddy" />
+        <InputField
+          label="Post title *"
+          value={title}
+          onChangeText={setTitle}
+          placeholder="Example: Looking for a morning walking buddy"
+          inputRef={titleInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            aboutInputRef.current?.focus();
+          }}
+        />
 
         <SelectField
           label="Pet type *"
@@ -3328,6 +3382,11 @@ function PostBuddySearchTab({
           placeholder="Tell potential buddies about you and your pet"
           multiline
           numberOfLines={4}
+          inputRef={aboutInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            locationInputRef.current?.focus();
+          }}
         />
 
         <SelectField
@@ -3366,6 +3425,14 @@ function PostBuddySearchTab({
           onChangeText={handleLocationChange}
           placeholder="Enter your area or neighborhood"
           icon={<MapPin size={16} color={colors.textSoft} />}
+          inputRef={locationInputRef}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (!isPublishing) {
+              void handlePublish();
+            }
+          }}
+          blurOnSubmit
         />
         <Pressable style={styles.mapPreview} onPress={() => setShowLocationPicker(true)}>
           <MapPin size={28} color={colors.textSoft} />
@@ -3570,6 +3637,10 @@ function PostActivityTab({
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [meetingPoint, setMeetingPoint] = useState<DraftMapLocation | null>(null);
+  const titleInputRef = useRef<TextInput | null>(null);
+  const descriptionInputRef = useRef<TextInput | null>(null);
+  const locationInputRef = useRef<TextInput | null>(null);
+  const maxParticipantsInputRef = useRef<TextInput | null>(null);
   const publishLockRef = useRef(false);
   const meetingPointRequestRef = useRef(0);
   const gpsLocation = useGpsLocation();
@@ -3791,6 +3862,11 @@ function PostActivityTab({
           value={title}
           onChangeText={setTitle}
           placeholder="Example: Group dog playdate at a local park"
+          inputRef={titleInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            descriptionInputRef.current?.focus();
+          }}
         />
 
         <SelectField
@@ -3816,6 +3892,11 @@ function PostActivityTab({
           placeholder="Describe your activity"
           multiline
           numberOfLines={4}
+          inputRef={descriptionInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            locationInputRef.current?.focus();
+          }}
         />
 
         <View style={styles.formTwoCol}>
@@ -3845,6 +3926,11 @@ function PostActivityTab({
           onChangeText={handleLocationChange}
           placeholder="Enter an address or place name"
           icon={<MapPin size={16} color={colors.textSoft} />}
+          inputRef={locationInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            maxParticipantsInputRef.current?.focus();
+          }}
         />
 
         <Pressable style={styles.mapPreview} onPress={() => setShowLocationPicker(true)}>
@@ -3864,6 +3950,14 @@ function PostActivityTab({
           placeholder="Leave empty for unlimited"
           icon={<Users size={16} color={colors.textSoft} />}
           keyboardType="numeric"
+          inputRef={maxParticipantsInputRef}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (!isPublishing) {
+              void handlePublish();
+            }
+          }}
+          blurOnSubmit
         />
 
         <SelectField
@@ -4295,6 +4389,10 @@ export function PetFriendlyMap({
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
   const [facilities, setFacilities] = useState('');
+  const placeNameInputRef = useRef<TextInput | null>(null);
+  const addressInputRef = useRef<TextInput | null>(null);
+  const descriptionInputRef = useRef<TextInput | null>(null);
+  const facilitiesInputRef = useRef<TextInput | null>(null);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [draftCoordinates, setDraftCoordinates] = useState<DraftMapLocation | null>(
     null,
@@ -4716,7 +4814,17 @@ export function PetFriendlyMap({
           />
         </View>
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
-          <InputField label="Place name" value={placeName} onChangeText={setPlaceName} placeholder="Bark & Brew Cafe" />
+          <InputField
+            label="Place name"
+            value={placeName}
+            onChangeText={setPlaceName}
+            placeholder="Bark & Brew Cafe"
+            inputRef={placeNameInputRef}
+            returnKeyType="next"
+            onSubmitEditing={() => {
+              addressInputRef.current?.focus();
+            }}
+          />
           <SelectField
             label="Type"
             placeholder="Select type"
@@ -4736,6 +4844,11 @@ export function PetFriendlyMap({
             onChangeText={handleAddressChange}
             placeholder="123 Main St, City, Country"
             icon={<MapPin size={16} color={colors.textSoft} />}
+            inputRef={addressInputRef}
+            returnKeyType="next"
+            onSubmitEditing={() => {
+              descriptionInputRef.current?.focus();
+            }}
           />
           <InputField
             label="Description"
@@ -4744,12 +4857,21 @@ export function PetFriendlyMap({
             placeholder="Describe the location and pet amenities"
             multiline
             numberOfLines={3}
+            inputRef={descriptionInputRef}
+            returnKeyType="next"
+            onSubmitEditing={() => {
+              facilitiesInputRef.current?.focus();
+            }}
           />
           <InputField
             label="Facilities (comma-separated)"
             value={facilities}
             onChangeText={setFacilities}
             placeholder="Water bowls, Outdoor seating, Treats"
+            inputRef={facilitiesInputRef}
+            returnKeyType="done"
+            onSubmitEditing={() => void handleAddLocation()}
+            blurOnSubmit
           />
           <Pressable
             style={styles.mapPreview}

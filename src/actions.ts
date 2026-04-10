@@ -1,5 +1,6 @@
 import { Alert, Linking, Platform, Share } from 'react-native';
 import { emitAppNotice } from './noticeBus';
+import { runShareWorkflow } from './shareWorkflow';
 
 function isWeb() {
   return Platform.OS === 'web';
@@ -77,15 +78,22 @@ export async function shareContent({
   title: string;
   message: string;
   fallbackTitle?: string;
+},
+deps: {
+  share: (payload: { title: string; message: string }) => Promise<unknown>;
+  copy: (text: string, label?: string) => Promise<void>;
+} = {
+  share: (payload) => Share.share(payload),
+  copy: copyTextToClipboard,
 }) {
-  try {
-    await Share.share({
+  await runShareWorkflow(
+    {
       title,
       message,
-    });
-  } catch {
-    await copyTextToClipboard(message, fallbackTitle || `${title} copied instead`);
-  }
+      fallbackTitle,
+    },
+    deps,
+  );
 }
 
 export async function openMapDirections({

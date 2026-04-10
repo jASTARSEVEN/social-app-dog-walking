@@ -4,14 +4,18 @@ import {
   Animated,
   Easing,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   KeyboardTypeOptions,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleProp,
   StyleSheet,
   Text,
   TextInput,
+  TextInputProps,
   TextStyle,
   useWindowDimensions,
   View,
@@ -39,7 +43,8 @@ import Svg, {
 } from 'react-native-svg';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, gradients, layout, platform, radius, shadows, spacing, typography } from './theme';
-import { ChartPoint } from './types';
+import { ChartPoint, EnvironmentStyle } from './types';
+import { DEFAULT_ENVIRONMENT_STYLE } from './environmentStyles';
 import { subscribeAppNotice, type AppNoticePayload } from './noticeBus';
 
 export interface SelectOption {
@@ -77,13 +82,38 @@ function useResponsiveViewport() {
   };
 }
 
+function useKeyboardInset() {
+  const [keyboardInset, setKeyboardInset] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardInset(event.endCoordinates?.height ?? 0);
+    });
+    const onHide = Keyboard.addListener(hideEvent, () => {
+      setKeyboardInset(0);
+    });
+
+    return () => {
+      onShow.remove();
+      onHide.remove();
+    };
+  }, []);
+
+  return keyboardInset;
+}
+
 export function AppRoot({
   children,
+  environmentStyle = DEFAULT_ENVIRONMENT_STYLE,
 }: {
   children: ReactNode;
+  environmentStyle?: EnvironmentStyle;
 }) {
   const { viewportWidth } = useResponsiveViewport();
   const [notice, setNotice] = useState<AppNoticePayload | null>(null);
+  const environmentPalette = ENVIRONMENT_PALETTES[environmentStyle];
 
   useEffect(() => {
     return subscribeAppNotice((payload) => {
@@ -100,8 +130,8 @@ export function AppRoot({
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.root} edges={['top']}>
-        <LinearGradient colors={gradients.appShell} style={styles.rootGradient}>
-          {!platform.isWeb ? <AmbientBackdrop /> : null}
+        <LinearGradient colors={environmentPalette.shellGradient} style={styles.rootGradient}>
+          {!platform.isWeb ? <AmbientBackdrop environmentStyle={environmentStyle} /> : null}
           <View style={[styles.phoneFrame, { maxWidth: viewportWidth }]}>
             {children}
             {notice ? (
@@ -119,10 +149,11 @@ export function AppRoot({
   );
 }
 
-function AmbientBackdrop() {
+function AmbientBackdrop({ environmentStyle }: { environmentStyle: EnvironmentStyle }) {
   const primaryDrift = useRef(new Animated.Value(0)).current;
   const warmDrift = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
+  const palette = ENVIRONMENT_PALETTES[environmentStyle];
 
   useEffect(() => {
     const primaryLoop = Animated.loop(
@@ -186,6 +217,7 @@ function AmbientBackdrop() {
           styles.ambientOrb,
           styles.ambientOrbPrimary,
           {
+            backgroundColor: palette.primaryOrbColor,
             opacity: pulse.interpolate({
               inputRange: [0, 1],
               outputRange: [0.38, 0.64],
@@ -218,6 +250,7 @@ function AmbientBackdrop() {
           styles.ambientOrb,
           styles.ambientOrbWarm,
           {
+            backgroundColor: palette.warmOrbColor,
             opacity: warmDrift.interpolate({
               inputRange: [0, 1],
               outputRange: [0.24, 0.42],
@@ -466,28 +499,42 @@ export function ScreenScrollView({
   onScroll?: (event: any) => void;
 }) {
   const { isCompact } = useResponsiveViewport();
+  const keyboardInset = useKeyboardInset();
   return (
-    <ScrollView
-      style={[
-        styles.screen,
-        isCompact && styles.screenCompact,
-        {
-          backgroundColor: platform.isWeb ? backgroundColor : colors.backgroundAlt,
-        },
-      ]}
-      contentContainerStyle={[
-        styles.screenContent,
-        { flexGrow: 1, paddingBottom: layout.contentBottomInset },
-        contentContainerStyle,
-      ]}
-      stickyHeaderIndices={stickyHeaderIndices}
-      onScroll={onScroll}
-      scrollEventThrottle={16}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 6 : 0}
     >
-      {children}
-    </ScrollView>
+      <Pressable style={styles.screen} onPress={Keyboard.dismiss}>
+        <ScrollView
+          style={[
+            styles.screen,
+            isCompact && styles.screenCompact,
+            {
+              backgroundColor: platform.isWeb ? backgroundColor : colors.backgroundAlt,
+            },
+          ]}
+          contentContainerStyle={[
+            styles.screenContent,
+            {
+              flexGrow: 1,
+              paddingBottom: layout.contentBottomInset + keyboardInset,
+            },
+            contentContainerStyle,
+          ]}
+          stickyHeaderIndices={stickyHeaderIndices}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          automaticallyAdjustKeyboardInsets
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
+      </Pressable>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -943,6 +990,10 @@ export function InputField({
   autoCorrect = false,
   editable = true,
   errorText,
+  onSubmitEditing,
+  returnKeyType,
+  blurOnSubmit,
+  inputRef,
 }: {
   label?: string;
   placeholder?: string;
@@ -961,6 +1012,10 @@ export function InputField({
   autoCorrect?: boolean;
   editable?: boolean;
   errorText?: string;
+  onSubmitEditing?: TextInputProps['onSubmitEditing'];
+  returnKeyType?: TextInputProps['returnKeyType'];
+  blurOnSubmit?: TextInputProps['blurOnSubmit'];
+  inputRef?: React.RefObject<TextInput | null>;
 }) {
   const { isCompact } = useResponsiveViewport();
   return (
@@ -977,6 +1032,7 @@ export function InputField({
       >
         {icon ? <View style={styles.fieldIcon}>{icon}</View> : null}
         <TextInput
+          ref={inputRef}
           placeholder={placeholder}
           placeholderTextColor={colors.textSoft}
           value={value}
@@ -989,6 +1045,9 @@ export function InputField({
           autoCapitalize={autoCapitalize}
           autoCorrect={autoCorrect}
           editable={editable}
+          onSubmitEditing={onSubmitEditing}
+          returnKeyType={returnKeyType}
+          blurOnSubmit={blurOnSubmit}
           style={[
             styles.textInput,
             isCompact && styles.textInputCompact,
@@ -1608,6 +1667,36 @@ const badgePalettes = {
   },
 } as const;
 
+const ENVIRONMENT_PALETTES: Record<
+  EnvironmentStyle,
+  {
+    shellGradient: readonly [string, string, string];
+    primaryOrbColor: string;
+    warmOrbColor: string;
+  }
+> = {
+  cozy_morning: {
+    shellGradient: gradients.appShell,
+    primaryOrbColor: colors.primarySoft,
+    warmOrbColor: colors.accentWarmSoft,
+  },
+  forest_trail: {
+    shellGradient: ['#F6FBF7', '#EAF6EE', '#FFFFFF'],
+    primaryOrbColor: 'rgba(34, 197, 94, 0.20)',
+    warmOrbColor: 'rgba(101, 163, 13, 0.16)',
+  },
+  sunset_park: {
+    shellGradient: ['#FFF7EF', '#FFEBDD', '#FFFFFF'],
+    primaryOrbColor: 'rgba(249, 115, 22, 0.19)',
+    warmOrbColor: 'rgba(236, 72, 153, 0.14)',
+  },
+  night_walk: {
+    shellGradient: ['#EEF2FF', '#E7ECFF', '#F8FAFF'],
+    primaryOrbColor: 'rgba(99, 102, 241, 0.18)',
+    warmOrbColor: 'rgba(56, 189, 248, 0.14)',
+  },
+};
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -1630,14 +1719,12 @@ const styles = StyleSheet.create({
     height: 260,
     top: -90,
     left: -120,
-    backgroundColor: colors.primarySoft,
   },
   ambientOrbWarm: {
     width: 300,
     height: 300,
     right: -140,
     bottom: 120,
-    backgroundColor: colors.accentWarmSoft,
   },
   phoneFrame: {
     flex: 1,

@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
+  Keyboard,
   ImageBackground,
   KeyboardAvoidingView,
   Platform,
@@ -9,6 +12,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -78,6 +82,8 @@ export function SplashScreen({
   const { width } = useWindowDimensions();
   const isCompact = width < 360;
   const isNarrow = width < 340;
+  const orbFloat = useState(() => new Animated.Value(0))[0];
+  const orbPulse = useState(() => new Animated.Value(0))[0];
   const [weeklyDistanceKm, setWeeklyDistanceKm] = useState<number>(0);
   const fallbackWeeklyDistanceKm = useState(() => {
     // Stable per day: feels random but does not flicker every render.
@@ -121,6 +127,106 @@ export function SplashScreen({
     };
   }, []);
 
+  useEffect(() => {
+    const floatLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orbFloat, {
+          toValue: 1,
+          duration: 3200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(orbFloat, {
+          toValue: 0,
+          duration: 3200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orbPulse, {
+          toValue: 1,
+          duration: 2200,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(orbPulse, {
+          toValue: 0,
+          duration: 2200,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    floatLoop.start();
+    pulseLoop.start();
+
+    return () => {
+      floatLoop.stop();
+      pulseLoop.stop();
+    };
+  }, [orbFloat, orbPulse]);
+
+  const topOrbStyle = {
+    transform: [
+      {
+        translateY: orbFloat.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, -14],
+        }),
+      },
+      {
+        scale: orbPulse.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1, 1.08],
+        }),
+      },
+    ],
+    opacity: orbPulse.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.84, 1],
+    }),
+  };
+
+  const bottomOrbStyle = {
+    transform: [
+      {
+        translateY: orbFloat.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, 10],
+        }),
+      },
+      {
+        scale: orbPulse.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1, 0.94],
+        }),
+      },
+    ],
+    opacity: orbPulse.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.92, 0.72],
+    }),
+  };
+
+  const brandGlowStyle = {
+    transform: [
+      {
+        scale: orbPulse.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.95, 1.08],
+        }),
+      },
+    ],
+    opacity: orbPulse.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.22, 0.48],
+    }),
+  };
+
   return (
     <ScrollView
       style={styles.screen}
@@ -131,11 +237,24 @@ export function SplashScreen({
       showsVerticalScrollIndicator={false}
     >
         <View style={styles.splashCanvas}>
-          <View style={[styles.splashOrbTop, isCompact && styles.splashOrbTopCompact]} />
-          <View style={[styles.splashOrbBottom, isCompact && styles.splashOrbBottomCompact]} />
+          <Animated.View
+            style={[
+              styles.splashOrbTop,
+              isCompact && styles.splashOrbTopCompact,
+              topOrbStyle,
+            ]}
+          />
+          <Animated.View
+            style={[
+              styles.splashOrbBottom,
+              isCompact && styles.splashOrbBottomCompact,
+              bottomOrbStyle,
+            ]}
+          />
 
         <View style={styles.brandLockup}>
           <View style={[styles.brandBadge, isNarrow && styles.brandBadgeNarrow]}>
+            <Animated.View pointerEvents="none" style={[styles.brandBadgeGlow, brandGlowStyle]} />
             <Image
               source={BRAND_LOGO_IMAGE}
               resizeMode="cover"
@@ -324,6 +443,7 @@ export function LoginScreen({
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const passwordInputRef = useRef<TextInput | null>(null);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<AuthError>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -413,6 +533,10 @@ export function LoginScreen({
           icon={<Mail size={16} color={colors.textSoft} />}
           keyboardType="email-address"
           autoCapitalize="none"
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            passwordInputRef.current?.focus();
+          }}
         />
 
         <InputField
@@ -426,6 +550,14 @@ export function LoginScreen({
           icon={<Lock size={16} color={colors.textSoft} />}
           secureTextEntry
           autoCapitalize="none"
+          inputRef={passwordInputRef}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (!isSubmitting) {
+              void handleSubmit();
+            }
+          }}
+          blurOnSubmit
         />
 
         <ToggleRow
@@ -468,6 +600,11 @@ export function SignupScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const fullNameInputRef = useRef<TextInput | null>(null);
+  const usernameInputRef = useRef<TextInput | null>(null);
+  const emailInputRef = useRef<TextInput | null>(null);
+  const passwordInputRef = useRef<TextInput | null>(null);
+  const confirmPasswordInputRef = useRef<TextInput | null>(null);
   const [error, setError] = useState<AuthError>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -588,6 +725,11 @@ export function SignupScreen({
           placeholder="Taylor Pawson"
           icon={<User size={16} color={colors.textSoft} />}
           autoCapitalize="words"
+          inputRef={fullNameInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            usernameInputRef.current?.focus();
+          }}
         />
 
         <InputField
@@ -601,6 +743,11 @@ export function SignupScreen({
           icon={<AtSign size={16} color={colors.textSoft} />}
           autoCapitalize="none"
           autoCorrect={false}
+          inputRef={usernameInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            emailInputRef.current?.focus();
+          }}
         />
 
         <InputField
@@ -614,6 +761,11 @@ export function SignupScreen({
           icon={<Mail size={16} color={colors.textSoft} />}
           keyboardType="email-address"
           autoCapitalize="none"
+          inputRef={emailInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            passwordInputRef.current?.focus();
+          }}
         />
 
         <InputField
@@ -627,6 +779,11 @@ export function SignupScreen({
           icon={<Lock size={16} color={colors.textSoft} />}
           secureTextEntry
           autoCapitalize="none"
+          inputRef={passwordInputRef}
+          returnKeyType="next"
+          onSubmitEditing={() => {
+            confirmPasswordInputRef.current?.focus();
+          }}
         />
 
         <InputField
@@ -640,6 +797,14 @@ export function SignupScreen({
           icon={<Lock size={16} color={colors.textSoft} />}
           secureTextEntry
           autoCapitalize="none"
+          inputRef={confirmPasswordInputRef}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (!isSubmitting) {
+              void handleSubmit();
+            }
+          }}
+          blurOnSubmit
         />
 
         <AppButton
@@ -681,56 +846,61 @@ function AuthFormLayout({
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 6 : 0}
     >
-      <ScrollView
-        style={styles.screen}
-        contentContainerStyle={[styles.authContent, isCompact && styles.authContentCompact]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.authHero}>
-          <View style={styles.authBackRow}>
-            <AppButton
-              variant="header"
-              size="icon"
-              icon={<ArrowLeft size={20} color={colors.text} />}
-              onPress={onBack}
-            />
+      <Pressable style={styles.screen} onPress={Keyboard.dismiss}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={[styles.authContent, isCompact && styles.authContentCompact]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          automaticallyAdjustKeyboardInsets
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.authHero}>
+            <View style={styles.authBackRow}>
+              <AppButton
+                variant="header"
+                size="icon"
+                icon={<ArrowLeft size={20} color={colors.text} />}
+                onPress={onBack}
+              />
+            </View>
+
+            <View style={styles.authBadge}>
+              <Image
+                source={BRAND_LOGO_IMAGE}
+                resizeMode="cover"
+                style={styles.authBadgeLogo}
+              />
+            </View>
+            <Text style={[styles.authTitle, isCompact && styles.authTitleCompact]}>{title}</Text>
+            <Text style={styles.authSubtitle}>{subtitle}</Text>
+
+            <Card style={styles.authAccentCard}>
+              <LinearGradient
+                colors={['#3457D5', '#5B7FE8']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.authAccentGradient}
+              >
+                <View style={styles.authAccentBlobTop} />
+                <View style={styles.authAccentBlobBottom} />
+                <Text style={styles.authAccentTitle}>{accentTitle}</Text>
+                <Text style={styles.authAccentSubtitle}>{accentSubtitle}</Text>
+                <View style={styles.authAccentStats}>
+                  <MiniStat icon={<Footprints size={14} color={colors.white} />} text="Walk tracking" />
+                  <MiniStat icon={<Users size={14} color={colors.white} />} text="Buddy matching" />
+                  <MiniStat icon={<MapPin size={14} color={colors.white} />} text="Local map" />
+                </View>
+              </LinearGradient>
+            </Card>
           </View>
 
-          <View style={styles.authBadge}>
-            <Image
-              source={BRAND_LOGO_IMAGE}
-              resizeMode="cover"
-              style={styles.authBadgeLogo}
-            />
-          </View>
-          <Text style={[styles.authTitle, isCompact && styles.authTitleCompact]}>{title}</Text>
-          <Text style={styles.authSubtitle}>{subtitle}</Text>
-
-          <Card style={styles.authAccentCard}>
-            <LinearGradient
-              colors={['#3457D5', '#5B7FE8']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.authAccentGradient}
-            >
-              <View style={styles.authAccentBlobTop} />
-              <View style={styles.authAccentBlobBottom} />
-              <Text style={styles.authAccentTitle}>{accentTitle}</Text>
-              <Text style={styles.authAccentSubtitle}>{accentSubtitle}</Text>
-              <View style={styles.authAccentStats}>
-                <MiniStat icon={<Footprints size={14} color={colors.white} />} text="Walk tracking" />
-                <MiniStat icon={<Users size={14} color={colors.white} />} text="Buddy matching" />
-                <MiniStat icon={<MapPin size={14} color={colors.white} />} text="Local map" />
-              </View>
-            </LinearGradient>
-          </Card>
-        </View>
-
-        {children}
-      </ScrollView>
+          {children}
+        </ScrollView>
+      </Pressable>
     </KeyboardAvoidingView>
   );
 }
@@ -963,7 +1133,17 @@ const styles = StyleSheet.create({
     borderColor: colors.primaryBorder,
     borderRadius: 20,
     overflow: 'hidden',
+    position: 'relative',
     ...shadows.card,
+  },
+  brandBadgeGlow: {
+    position: 'absolute',
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    top: -64,
+    left: 16,
+    backgroundColor: 'rgba(52, 87, 213, 0.35)',
   },
   brandBadgeNarrow: {
     width: 214,
