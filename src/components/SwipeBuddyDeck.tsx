@@ -10,12 +10,15 @@ import {
 } from 'react-native';
 import { Dog, MapPin, MessageCircle, X } from 'lucide-react-native';
 import { BuddyPost } from '../types';
-import { normalizeUsername } from '../username';
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { AppButton, Avatar, Badge } from '../ui';
 
 const SWIPE_THRESHOLD = 100;
 const { width: SCREEN_W } = Dimensions.get('window');
+
+function normalizeUsername(username: string) {
+  return username.trim().toLowerCase();
+}
 
 export function SwipeBuddyDeck({
   posts,

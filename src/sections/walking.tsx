@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -28,7 +28,7 @@ import {
 } from '../localPersistence';
 import {
   DISTANCE_UNIT_OPTIONS,
-  distanceBetweenMeters,
+  calculateRouteDistanceMeters,
   estimateCalories,
   formatDistanceFromMeters,
   formatPaceFromMeters,
@@ -112,9 +112,6 @@ export function EnhancedWalkingTracker({
   userUsername?: string;
   authUserId?: string | null;
 }) {
-  const { width } = useWindowDimensions();
-  const isCompact = width < 360;
-  const isNarrow = width < 340;
   const {
     permissionState,
     currentLocation,
@@ -350,19 +347,20 @@ export function EnhancedWalkingTracker({
     void startWatching({
       filterReliablePoints: true,
       onLocation: (nextLocation) => {
-        if (__DEV__) {
-          // eslint-disable-next-line no-console
-          console.log('WalkingTracker location update', {
-            coords: {
-              latitude: nextLocation.latitude,
-              longitude: nextLocation.longitude,
-            },
-            accuracy: nextLocation.accuracy,
-            speed: nextLocation.speed,
-            heading: nextLocation.heading,
-            timestamp: nextLocation.timestamp,
-          });
-        }
+        // Debug logging for live GPS updates during walks (web / native console).
+        // Helps verify raw location, accuracy, and derived stats.
+        // Safe to leave enabled in development; remove or gate behind a flag for production if noisy.
+        // eslint-disable-next-line no-console
+        console.log('WalkingTracker location update', {
+          coords: {
+            latitude: nextLocation.latitude,
+            longitude: nextLocation.longitude,
+          },
+          accuracy: nextLocation.accuracy,
+          speed: nextLocation.speed,
+          heading: nextLocation.heading,
+          timestamp: nextLocation.timestamp,
+        });
 
         setCurrentAccuracy(nextLocation.accuracy ?? null);
         setCurrentRoute((current) => {
@@ -371,25 +369,17 @@ export function EnhancedWalkingTracker({
             return current;
           }
 
-          const nextRoute =
-            current.length === 0 ? [nextLocation] : [...current, nextLocation];
-          if (previous) {
-            const step = distanceBetweenMeters(previous, nextLocation);
-            if (Number.isFinite(step) && step > 0) {
-              setCurrentDistanceMeters((value) => value + step);
-            }
-          } else {
-            setCurrentDistanceMeters(0);
-          }
+          const nextRoute = current.length === 0 ? [nextLocation] : [...current, nextLocation];
+          const nextDistance = calculateRouteDistanceMeters(nextRoute);
+          setCurrentDistanceMeters(nextDistance);
 
-          if (__DEV__) {
-            // eslint-disable-next-line no-console
-            console.log('WalkingTracker derived stats', {
-              routePoints: nextRoute.length,
-              lastPointAccuracy: nextLocation.accuracy,
-              durationSeconds: currentDuration,
-            });
-          }
+          // eslint-disable-next-line no-console
+          console.log('WalkingTracker derived stats', {
+            routePoints: nextRoute.length,
+            distanceMeters: nextDistance,
+            distanceKm: nextDistance / 1000,
+            durationSeconds: currentDuration,
+          });
           return nextRoute;
         });
       },
@@ -487,13 +477,13 @@ export function EnhancedWalkingTracker({
         <AppHeader
           left={
             <AppButton
-              variant="header"
+              variant="ghost"
               size="icon"
               icon={<ArrowLeft size={20} color={colors.text} />}
               onPress={onBack}
             />
           }
-          title="Walk tracker"
+          title="Walking Tracker"
         />
 
         <View style={styles.content}>
@@ -503,7 +493,7 @@ export function EnhancedWalkingTracker({
                 colors={['#22C55E', '#3B82F6']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={[styles.heroGradient, isCompact && styles.heroGradientCompact]}
+                style={styles.heroGradient}
               >
                 <View style={styles.heroBubbleTop} />
                 <View style={styles.heroBubbleBottom} />
@@ -513,13 +503,13 @@ export function EnhancedWalkingTracker({
                   </View>
                   <Text style={styles.heroTitle}>Ready for a walk?</Text>
                   <Text style={styles.heroSubtitle}>
-                    Start tracking your live GPS route, distance, and pace.
+                    Start tracking your real GPS route, distance, and live pace
                   </Text>
                   <AppButton
-                    label={isLocating ? 'Finding GPS...' : 'Start walk'}
+                    label={isLocating ? 'Finding GPS...' : 'Start Walking'}
                     icon={<Play size={18} color="#16A34A" />}
                     variant="secondary"
-                    style={[styles.heroButton, isCompact && styles.heroButtonCompact]}
+                    style={styles.heroButton}
                     textStyle={{ color: '#16A34A' }}
                     onPress={handleStartWalk}
                   />
@@ -561,7 +551,7 @@ export function EnhancedWalkingTracker({
                 </View>
               </View>
 
-              <View style={[styles.secondaryMetrics, isCompact && styles.secondaryMetricsCompact]}>
+              <View style={styles.secondaryMetrics}>
                 <InfoMetric
                   icon={<Zap size={18} color="#9333EA" />}
                   bubble="#F3E8FF"
@@ -598,7 +588,7 @@ export function EnhancedWalkingTracker({
                 </View>
               </View>
 
-              <View style={[styles.controlRow, isNarrow && styles.controlRowCompact]}>
+              <View style={styles.controlRow}>
                 <AppButton
                   label={isPaused ? 'Resume' : 'Pause'}
                   variant="outline"
@@ -656,7 +646,7 @@ export function EnhancedWalkingTracker({
                   <Badge label="+12%" variant="primary" />
                 </View>
 
-                <View style={[styles.quickStatRow, isCompact && styles.quickStatRowCompact]}>
+                <View style={styles.quickStatRow}>
                   <StatTile
                     value={formatDistanceFromMeters(
                       analytics.weeklyStats.totalDistanceMeters,
@@ -665,27 +655,19 @@ export function EnhancedWalkingTracker({
                     label="Total Distance"
                     backgroundColor={colors.greenSoft}
                     textColor="#16A34A"
-                    style={[styles.quickStatTile, isCompact && styles.quickStatTileCompact]}
                   />
-                  <StatTile
-                    value={analytics.weeklyStats.totalWalks}
-                    label="Walks"
-                    backgroundColor={colors.blueSoft}
-                    textColor="#2563EB"
-                    style={[styles.quickStatTile, isCompact && styles.quickStatTileCompact]}
-                  />
+                  <StatTile value={analytics.weeklyStats.totalWalks} label="Walks" backgroundColor={colors.blueSoft} textColor="#2563EB" />
                   <StatTile
                     value={analytics.weeklyStats.avgPace}
                     label={currentRateLabel}
                     backgroundColor={colors.purpleSoft}
                     textColor="#7C3AED"
-                    style={[styles.quickStatTile, isCompact && styles.quickStatTileCompact]}
                   />
                 </View>
 
                 <View style={styles.analyticsMetaGrid}>
                   <MetaLine icon={<Clock size={16} color={colors.textSoft} />} label="Time:" value={analytics.weeklyStats.totalTime} />
-                  <MetaLine icon={<Zap size={16} color={colors.textSoft} />} label="Calories:" value={`${analytics.weeklyStats.totalCalories}`} />
+                  <MetaLine icon={<Zap size={16} color={colors.textSoft} />} label="Cal:" value={`${analytics.weeklyStats.totalCalories}`} />
                 </View>
 
                 <View style={{ gap: 8 }}>
@@ -723,7 +705,7 @@ export function EnhancedWalkingTracker({
                   <Badge label="+18%" variant="primary" />
                 </View>
 
-                <View style={[styles.quickStatRow, isCompact && styles.quickStatRowCompact]}>
+                <View style={styles.quickStatRow}>
                   <StatTile
                     value={formatDistanceFromMeters(
                       analytics.monthlyStats.totalDistanceMeters,
@@ -732,27 +714,19 @@ export function EnhancedWalkingTracker({
                     label="Total Distance"
                     backgroundColor={colors.greenSoft}
                     textColor="#16A34A"
-                    style={[styles.quickStatTile, isCompact && styles.quickStatTileCompact]}
                   />
-                  <StatTile
-                    value={analytics.monthlyStats.totalWalks}
-                    label="Walks"
-                    backgroundColor={colors.blueSoft}
-                    textColor="#2563EB"
-                    style={[styles.quickStatTile, isCompact && styles.quickStatTileCompact]}
-                  />
+                  <StatTile value={analytics.monthlyStats.totalWalks} label="Walks" backgroundColor={colors.blueSoft} textColor="#2563EB" />
                   <StatTile
                     value={analytics.monthlyStats.avgPace}
                     label={currentRateLabel}
                     backgroundColor={colors.purpleSoft}
                     textColor="#7C3AED"
-                    style={[styles.quickStatTile, isCompact && styles.quickStatTileCompact]}
                   />
                 </View>
 
                 <View style={styles.analyticsMetaGrid}>
                   <MetaLine icon={<Clock size={16} color={colors.textSoft} />} label="Time:" value={analytics.monthlyStats.totalTime} />
-                  <MetaLine icon={<Zap size={16} color={colors.textSoft} />} label="Calories:" value={`${analytics.monthlyStats.totalCalories}`} />
+                  <MetaLine icon={<Zap size={16} color={colors.textSoft} />} label="Cal:" value={`${analytics.monthlyStats.totalCalories}`} />
                 </View>
 
                 <View style={{ gap: 8 }}>
@@ -821,7 +795,7 @@ export function EnhancedWalkingTracker({
                         </Text>
                         <Text style={styles.achievementDescription}>{achievement.description}</Text>
                       </View>
-                      {achievement.unlocked ? <Badge label="Unlocked" variant="primary" /> : null}
+                      {achievement.unlocked ? <Badge label="Unlocked!" variant="primary" /> : null}
                     </View>
                     {!achievement.unlocked &&
                     achievement.progress !== undefined &&
@@ -843,7 +817,7 @@ export function EnhancedWalkingTracker({
           </Card>
 
           <AppButton
-            label="Share progress"
+            label="Share Your Progress"
             variant="outline"
             icon={<Share2 size={18} color="#16A34A" />}
             fullWidth
@@ -860,7 +834,7 @@ export function EnhancedWalkingTracker({
         presentation="center"
       >
         <View style={{ gap: spacing.md }}>
-          <Text style={styles.shareTitle}>Share your walk</Text>
+          <Text style={styles.shareTitle}>Share Your Walk</Text>
 
           <LinearGradient
             colors={['#22C55E', '#3B82F6']}
@@ -870,7 +844,7 @@ export function EnhancedWalkingTracker({
           >
             <View style={styles.shareSummaryHeader}>
               <MapPin size={18} color={colors.white} />
-              <Text style={styles.shareSummaryTitle}>Walk complete!</Text>
+              <Text style={styles.shareSummaryTitle}>Walk Complete!</Text>
             </View>
             <View style={styles.shareSummaryGrid}>
               <View style={styles.shareSummaryCell}>
@@ -896,13 +870,13 @@ export function EnhancedWalkingTracker({
 
           <View style={{ gap: spacing.sm }}>
             <AppButton
-              label="Share to feed"
+              label="Share to Pawchio Feed"
               fullWidth
               onPress={() => {
                 if (!currentDistanceMeters && !currentDuration) {
                   showAppNotice(
                     'No walk to share',
-                    "Finish a walk first so there's something to share.",
+                    'Finish a walk first so there is something worth posting.',
                   );
                   return;
                 }
@@ -910,14 +884,14 @@ export function EnhancedWalkingTracker({
                 onShareToFeed?.(shareSummaryText);
                 setShowShareDialog(false);
                 showAppNotice(
-                  'Shared to feed',
-                  'Your walk recap is now ready in your feed.',
+                  'Shared to your feed',
+                  'Your walking recap is now ready in the Pawchio feed.',
                 );
               }}
             />
-            <View style={[styles.formActionRow, isNarrow && styles.formActionRowCompact]}>
+            <View style={styles.formActionRow}>
               <AppButton
-                label="Save as image"
+                label="Save as Image"
                 variant="outline"
                 fullWidth
                 style={{ flex: 1 }}
@@ -930,7 +904,7 @@ export function EnhancedWalkingTracker({
                 }
               />
               <AppButton
-                label="Copy stats"
+                label="Copy Stats"
                 variant="outline"
                 fullWidth
                 style={{ flex: 1 }}
@@ -1174,9 +1148,6 @@ const styles = StyleSheet.create({
   heroGradient: {
     padding: spacing.xxxl,
   },
-  heroGradientCompact: {
-    padding: spacing.xl,
-  },
   heroBubbleTop: {
     position: 'absolute',
     top: -34,
@@ -1232,10 +1203,6 @@ const styles = StyleSheet.create({
     borderColor: colors.white,
     marginTop: spacing.sm,
   },
-  heroButtonCompact: {
-    width: '100%',
-    minWidth: 0,
-  },
   liveCard: {
     padding: spacing.lg,
     gap: spacing.lg,
@@ -1249,11 +1216,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   liveMetricValue: {
-    fontFamily: typography.title.fontFamily,
     fontSize: 40,
     lineHeight: 44,
     fontWeight: '700',
-    letterSpacing: -0.5,
   },
   liveMetricLabelRow: {
     flexDirection: 'row',
@@ -1268,10 +1233,6 @@ const styles = StyleSheet.create({
   secondaryMetrics: {
     flexDirection: 'row',
     gap: spacing.md,
-  },
-  secondaryMetricsCompact: {
-    flexDirection: 'column',
-    gap: spacing.sm,
   },
   infoMetric: {
     flex: 1,
@@ -1318,9 +1279,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  controlRowCompact: {
-    flexWrap: 'wrap',
-  },
   analyticsStack: {
     gap: spacing.md,
   },
@@ -1356,16 +1314,6 @@ const styles = StyleSheet.create({
   quickStatRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-  },
-  quickStatRowCompact: {
-    flexWrap: 'wrap',
-  },
-  quickStatTile: {
-    minWidth: 0,
-  },
-  quickStatTileCompact: {
-    flexBasis: '48%',
-    maxWidth: '48%',
   },
   analyticsMetaGrid: {
     flexDirection: 'row',
@@ -1476,11 +1424,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   shareSummaryValue: {
-    fontFamily: typography.title.fontFamily,
     fontSize: 34,
     lineHeight: 38,
     fontWeight: '700',
-    letterSpacing: -0.35,
     color: colors.white,
   },
   shareSummaryLabel: {
@@ -1502,8 +1448,5 @@ const styles = StyleSheet.create({
   formActionRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-  },
-  formActionRowCompact: {
-    flexWrap: 'wrap',
   },
 });

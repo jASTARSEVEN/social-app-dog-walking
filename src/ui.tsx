@@ -13,7 +13,6 @@ import {
   Text,
   TextInput,
   TextStyle,
-  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -38,7 +37,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { colors, fonts, gradients, layout, platform, radius, shadows, spacing, typography } from './theme';
+import { colors, gradients, layout, platform, radius, shadows, spacing, typography } from './theme';
 import { ChartPoint } from './types';
 import { subscribeAppNotice, type AppNoticePayload } from './noticeBus';
 
@@ -49,40 +48,12 @@ export interface SelectOption {
 
 const BRAND_LOGO_IMAGE = require('./assets/brand-logo.png');
 const APP_LOGO_IMAGE = require('./assets/app-logo.png');
-const COMPACT_VIEWPORT_WIDTH = 360;
-const NARROW_VIEWPORT_WIDTH = 340;
-
-const defaultBodyTextStyle = StyleSheet.flatten([{ fontFamily: fonts.body }]);
-
-// Give all unstyled text/input fields a quieter, more editorial body font.
-// Individual display styles still opt into the serif font via typography tokens.
-const textComponent = Text as any;
-const textInputComponent = TextInput as any;
-textComponent.defaultProps = {
-  ...(textComponent.defaultProps ?? {}),
-  style: StyleSheet.flatten([textComponent.defaultProps?.style, defaultBodyTextStyle]),
-};
-textInputComponent.defaultProps = {
-  ...(textInputComponent.defaultProps ?? {}),
-  style: StyleSheet.flatten([textInputComponent.defaultProps?.style, defaultBodyTextStyle]),
-};
-
-function useResponsiveViewport() {
-  const { width } = useWindowDimensions();
-  const boundedWidth = Math.min(width, layout.frameMaxWidth);
-  return {
-    viewportWidth: boundedWidth,
-    isCompact: boundedWidth < COMPACT_VIEWPORT_WIDTH,
-    isNarrow: boundedWidth < NARROW_VIEWPORT_WIDTH,
-  };
-}
 
 export function AppRoot({
   children,
 }: {
   children: ReactNode;
 }) {
-  const { viewportWidth } = useResponsiveViewport();
   const [notice, setNotice] = useState<AppNoticePayload | null>(null);
 
   useEffect(() => {
@@ -102,7 +73,7 @@ export function AppRoot({
       <SafeAreaView style={styles.root} edges={['top']}>
         <LinearGradient colors={gradients.appShell} style={styles.rootGradient}>
           {!platform.isWeb ? <AmbientBackdrop /> : null}
-          <View style={[styles.phoneFrame, { maxWidth: viewportWidth }]}>
+          <View style={styles.phoneFrame}>
             {children}
             {notice ? (
               <View style={styles.noticeToast} pointerEvents="box-none">
@@ -465,12 +436,10 @@ export function ScreenScrollView({
   stickyHeaderIndices?: number[];
   onScroll?: (event: any) => void;
 }) {
-  const { isCompact } = useResponsiveViewport();
   return (
     <ScrollView
       style={[
         styles.screen,
-        isCompact && styles.screenCompact,
         {
           backgroundColor: platform.isWeb ? backgroundColor : colors.backgroundAlt,
         },
@@ -506,38 +475,24 @@ export function SectionHeader({
   sticky?: boolean;
   compact?: boolean;
 }) {
-  const { isCompact } = useResponsiveViewport();
   return (
     <View
       style={[
         styles.sectionHeader,
-        isCompact && styles.sectionHeaderCompact,
         sticky && styles.stickySurface,
         compact && { paddingVertical: 12 },
       ]}
     >
       {!platform.isWeb ? <MobileHeaderBackdrop variant="section" /> : null}
       <View style={styles.sectionHeaderRow}>
-        <View
-          style={[
-            styles.sectionHeaderSide,
-            isCompact && styles.sectionHeaderSideCompact,
-            { alignItems: 'flex-start' },
-          ]}
-        >
+        <View style={[styles.sectionHeaderSide, { alignItems: 'flex-start' }]}>
           {left}
         </View>
         <View style={styles.sectionHeaderCenter}>
           <Text style={styles.sectionTitle}>{title}</Text>
           {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
         </View>
-        <View
-          style={[
-            styles.sectionHeaderSide,
-            isCompact && styles.sectionHeaderSideCompact,
-            { alignItems: 'flex-end' },
-          ]}
-        >
+        <View style={[styles.sectionHeaderSide, { alignItems: 'flex-end' }]}>
           {right}
         </View>
       </View>
@@ -563,36 +518,21 @@ export function AppHeader({
   brandLogo?: boolean;
   style?: StyleProp<ViewStyle>;
   bodyStyle?: StyleProp<ViewStyle>;
-}) {
-  const { isCompact } = useResponsiveViewport();
-  const leftSideStyle = brandLogo
-    ? isCompact
-      ? styles.appHeaderBrandSideCompact
-      : styles.appHeaderBrandSide
-    : isCompact
-      ? styles.appHeaderSideCompact
-      : styles.appHeaderSide;
-  const rightSideStyle = brandLogo
-    ? styles.appHeaderActionSide
-    : isCompact
-      ? styles.appHeaderSideCompact
-      : styles.appHeaderSide;
+  }) {
+  const sideStyle = brandLogo ? styles.appHeaderBrandSide : styles.appHeaderSide;
 
   return (
-    <View style={[styles.appHeader, isCompact && styles.appHeaderCompact, style]}>
+    <View style={[styles.appHeader, style]}>
       {!platform.isWeb ? <MobileHeaderBackdrop variant="app" /> : null}
       <View style={styles.appHeaderRow}>
-        <View style={leftSideStyle}>
+        <View style={sideStyle}>
           {left ? (
             left
           ) : brandLogo ? (
             <Image
               source={BRAND_LOGO_IMAGE}
               resizeMode="contain"
-              style={[
-                styles.appHeaderBrandLogo,
-                isCompact && styles.appHeaderBrandLogoCompact,
-              ]}
+              style={styles.appHeaderBrandLogo}
               accessibilityLabel="Pawchio logo"
             />
           ) : null}
@@ -603,8 +543,6 @@ export function AppHeader({
               style={styles.appHeaderTitle}
               numberOfLines={1}
               ellipsizeMode="tail"
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
             >
               {title}
             </Text>
@@ -617,7 +555,7 @@ export function AppHeader({
             subtitle
           )}
         </View>
-        <View style={[rightSideStyle, styles.appHeaderSideRight]}>
+        <View style={[sideStyle, styles.appHeaderSideRight]}>
           {right}
         </View>
       </View>
@@ -641,7 +579,7 @@ export function AppButton({
   label?: string;
   onPress?: () => void;
   icon?: ReactNode;
-  variant?: 'primary' | 'outline' | 'ghost' | 'secondary' | 'danger' | 'header';
+  variant?: 'primary' | 'outline' | 'ghost' | 'secondary' | 'danger';
   size?: 'sm' | 'md' | 'lg' | 'icon';
   fullWidth?: boolean;
   disabled?: boolean;
@@ -649,18 +587,8 @@ export function AppButton({
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
-  const { isCompact } = useResponsiveViewport();
   const palette = buttonPalettes[variant];
   const isPrimary = variant === 'primary';
-  const isHeader = variant === 'header';
-  const variantSizeStyle =
-    isHeader
-      ? size === 'icon'
-        ? styles.buttonHeaderIcon
-        : styles.buttonHeaderCompact
-      : isPrimary
-        ? styles.buttonPrimaryProminent
-        : null;
   const sizeStyle =
     size === 'sm'
       ? styles.buttonSm
@@ -677,8 +605,6 @@ export function AppButton({
       style={({ pressed }) => [
         styles.buttonBase,
         sizeStyle,
-        isCompact && !isHeader && styles.buttonCompact,
-        isCompact && size === 'icon' && styles.buttonIconCompact,
         {
           backgroundColor:
             isPrimary && !platform.isWeb ? 'transparent' : palette.backgroundColor,
@@ -689,9 +615,7 @@ export function AppButton({
         fullWidth && { width: '100%' },
         (disabled || loading) && { opacity: 0.5 },
         !(disabled || loading) && pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
-        variantSizeStyle,
         isPrimary && !platform.isWeb && styles.buttonPrimaryNative,
-        isHeader && styles.buttonHeader,
         style,
       ]}
     >
@@ -710,8 +634,6 @@ export function AppButton({
           style={[
             styles.buttonLabel,
             { color: palette.textColor },
-            isCompact && styles.buttonLabelCompact,
-            isPrimary && styles.buttonLabelPrimary,
             size === 'sm' && styles.buttonLabelSm,
             textStyle,
           ]}
@@ -791,12 +713,7 @@ export function Avatar({
   borderColor?: string;
 }) {
   const [hasError, setHasError] = useState(false);
-  const initials = useMemo(() => getAvatarInitials(label), [label]);
   const accessibleLabel = label.trim() ? `${label.trim()} avatar` : 'Avatar';
-
-  useEffect(() => {
-    setHasError(false);
-  }, [uri]);
 
   return (
     <View
@@ -812,7 +729,7 @@ export function Avatar({
           borderRadius: size / 2,
         },
       ]}
-      >
+    >
       {!hasError && uri ? (
         // eslint-disable-next-line react-native/no-inline-styles
         <View style={{ flex: 1, borderRadius: size / 2, overflow: 'hidden' }}>
@@ -825,67 +742,11 @@ export function Avatar({
             { borderRadius: size / 2, width: size, height: size },
           ]}
         >
-          <LinearGradient
-            colors={[
-              'rgba(52, 87, 213, 0.18)',
-              'rgba(255, 255, 255, 0.92)',
-              'rgba(224, 122, 95, 0.14)',
-            ]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFillObject}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.avatarFallbackRing,
-              {
-                width: Math.max(24, size * 0.74),
-                height: Math.max(24, size * 0.74),
-                borderRadius: Math.max(12, size * 0.37),
-              },
-            ]}
-          />
-          {initials ? (
-            <Text
-              style={[
-                styles.avatarInitials,
-                {
-                  fontSize: Math.max(12, Math.round(size * 0.34)),
-                  lineHeight: Math.max(14, Math.round(size * 0.34)),
-                  letterSpacing: size >= 64 ? -0.6 : -0.3,
-                },
-              ]}
-            >
-              {initials}
-            </Text>
-          ) : (
-            <DefaultAvatarGraphic size={size} />
-          )}
+          <DefaultAvatarGraphic size={size} />
         </View>
       )}
     </View>
   );
-}
-
-function getAvatarInitials(label: string) {
-  const compact = label
-    .trim()
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
-
-  if (!compact.length) {
-    return '';
-  }
-
-  const nextInitials =
-    compact.length >= 2
-      ? `${compact[0][0] ?? ''}${compact[1][0] ?? ''}`
-      : (compact[0] ?? '').slice(0, 2);
-
-  return nextInitials.toUpperCase();
 }
 
 function DefaultAvatarGraphic({ size }: { size: number }) {
@@ -962,14 +823,12 @@ export function InputField({
   editable?: boolean;
   errorText?: string;
 }) {
-  const { isCompact } = useResponsiveViewport();
   return (
     <View style={[styles.fieldGroup, style]}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
       <View
         style={[
           styles.inputShell,
-          isCompact && styles.inputShellCompact,
           multiline && styles.inputShellMultiline,
           errorText && styles.inputShellError,
           shellStyle,
@@ -991,7 +850,6 @@ export function InputField({
           editable={editable}
           style={[
             styles.textInput,
-            isCompact && styles.textInputCompact,
             multiline && styles.textAreaInput,
             icon ? { paddingLeft: 40 } : undefined,
             inputStyle,
@@ -1016,7 +874,6 @@ export function SelectField({
   onChange: (value: string) => void;
   options: SelectOption[];
 }) {
-  const { isCompact } = useResponsiveViewport();
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value);
 
@@ -1028,7 +885,6 @@ export function SelectField({
           onPress={() => setOpen(true)}
           style={({ pressed }) => [
             styles.selectShell,
-            isCompact && styles.selectShellCompact,
             pressed && { opacity: 0.9 },
           ]}
         >
@@ -1227,16 +1083,14 @@ export function StatTile({
   label,
   backgroundColor,
   textColor,
-  style,
 }: {
   value: string | number;
   label: string;
   backgroundColor: string;
   textColor: string;
-  style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <View style={[styles.statTile, { backgroundColor }, style]}>
+    <View style={[styles.statTile, { backgroundColor }]}>
       <Text style={[styles.statTileValue, { color: textColor }]}>{value}</Text>
       <Text style={styles.statTileLabel}>{label}</Text>
     </View>
@@ -1256,17 +1110,10 @@ export function AppModal({
   presentation?: 'sheet' | 'center';
   scrollable?: boolean;
 }) {
-  const { viewportWidth, isCompact } = useResponsiveViewport();
-  const horizontalInset = isCompact ? spacing.sm : spacing.md;
-  const modalMaxWidth = Math.max(
-    260,
-    Math.min(layout.frameMaxWidth - 12, viewportWidth - horizontalInset * 2),
-  );
   const modalCard = (
     <View
       style={[
         styles.modalCard,
-        { maxWidth: modalMaxWidth },
         presentation === 'sheet' ? styles.modalSheet : styles.modalCenter,
       ]}
     >
@@ -1282,15 +1129,7 @@ export function AppModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View
-        style={[
-          styles.modalOverlay,
-          {
-            paddingHorizontal: horizontalInset,
-            paddingVertical: horizontalInset,
-          },
-        ]}
-      >
+      <View style={styles.modalOverlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         {scrollable ? (
           <ScrollView
@@ -1578,11 +1417,6 @@ const buttonPalettes = {
     borderColor: colors.danger,
     textColor: colors.white,
   },
-  header: {
-    backgroundColor: platform.isWeb ? 'rgba(255,255,255,0.96)' : 'rgba(255,255,255,0.82)',
-    borderColor: 'rgba(52, 87, 213, 0.12)',
-    textColor: colors.text,
-  },
 } as const;
 
 const badgePalettes = {
@@ -1676,9 +1510,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
   },
-  screenCompact: {
-    width: '100%',
-  },
   screenContent: {
     flexGrow: 1,
     minHeight: '100%',
@@ -1695,19 +1526,12 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
-  sectionHeaderCompact: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   sectionHeaderSide: {
     width: 48,
-  },
-  sectionHeaderSideCompact: {
-    width: 40,
   },
   sectionHeaderCenter: {
     flex: 1,
@@ -1733,10 +1557,6 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
-  appHeaderCompact: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.xs,
-  },
   appHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1747,33 +1567,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  appHeaderSideCompact: {
-    minWidth: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   appHeaderBrandSide: {
-    minWidth: 92,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  appHeaderBrandSideCompact: {
-    minWidth: 84,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  appHeaderActionSide: {
-    minWidth: 0,
+    minWidth: 100,
     flexDirection: 'row',
     alignItems: 'center',
   },
   appHeaderBrandLogo: {
     width: 92,
     height: 30,
-  },
-  appHeaderBrandLogoCompact: {
-    width: 84,
-    height: 28,
   },
   appHeaderSideRight: {
     justifyContent: 'flex-end',
@@ -1788,7 +1589,6 @@ const styles = StyleSheet.create({
     ...typography.h3,
     color: colors.text,
     textAlign: 'center',
-    flexShrink: 1,
   },
   appHeaderSubtitle: {
     ...typography.caption,
@@ -1825,10 +1625,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(148, 163, 184, 0.18)',
   },
   card: {
-    backgroundColor: platform.isWeb ? 'rgba(255,255,255,0.96)' : 'rgba(255,255,255,0.92)',
+    backgroundColor: platform.isWeb ? colors.surface : 'rgba(255,255,255,0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(52, 87, 213, 0.09)',
-    borderRadius: radius.xl,
+    borderColor: colors.cardBorder,
+    borderRadius: radius.lg,
     position: 'relative',
     ...shadows.card,
   },
@@ -1875,66 +1675,34 @@ const styles = StyleSheet.create({
   },
   buttonBase: {
     borderWidth: 1,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: spacing.xs,
     position: 'relative',
   },
   buttonMd: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    minHeight: 42,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
-  buttonCompact: {
-    minHeight: 38,
+  buttonSm: {
+    minHeight: 34,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  buttonSm: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
   buttonLg: {
-    minHeight: 46,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  buttonPrimaryProminent: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 4,
+    minHeight: 48,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
   },
   buttonIcon: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     paddingHorizontal: 0,
     paddingVertical: 0,
     borderRadius: radius.pill,
-  },
-  buttonIconCompact: {
-    width: 36,
-    height: 36,
-  },
-  buttonHeaderCompact: {
-    minHeight: 30,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 3,
-  },
-  buttonHeaderIcon: {
-    width: 36,
-    height: 36,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    borderRadius: radius.pill,
-  },
-  buttonHeader: {
-    overflow: 'hidden',
-    ...shadows.card,
   },
   buttonPrimaryNative: {
     overflow: 'hidden',
@@ -1942,33 +1710,19 @@ const styles = StyleSheet.create({
   },
   buttonLabel: {
     ...typography.bodyStrong,
-    fontSize: 14,
-    lineHeight: 20,
-    letterSpacing: 0.12,
-  },
-  buttonLabelCompact: {
-    fontSize: 13,
-    lineHeight: 18,
-    letterSpacing: 0.08,
-  },
-  buttonLabelPrimary: {
-    fontSize: 15,
-    lineHeight: 21,
-    letterSpacing: 0.08,
   },
   buttonLabelSm: {
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.06,
+    fontSize: 13,
+    lineHeight: 18,
   },
   chip: {
     borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
   },
   chipActive: {
     backgroundColor: colors.primary,
@@ -1987,8 +1741,8 @@ const styles = StyleSheet.create({
   },
   badge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderWidth: 1,
     borderRadius: radius.pill,
   },
@@ -2006,21 +1760,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,
-    position: 'relative',
-  },
-  avatarFallbackRing: {
-    position: 'absolute',
-    borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  avatarInitials: {
-    ...typography.h3,
-    color: colors.primaryDark,
-    fontFamily: typography.h3.fontFamily,
-    fontWeight: '700',
-    textAlign: 'center',
-    textTransform: 'uppercase',
   },
   fieldGroup: {
     gap: 8,
@@ -2037,12 +1776,9 @@ const styles = StyleSheet.create({
   },
   inputShell: {
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.lg,
-    backgroundColor: platform.isWeb ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.95)',
-  },
-  inputShellCompact: {
+    borderColor: colors.gray300,
     borderRadius: radius.md,
+    backgroundColor: platform.isWeb ? colors.white : 'rgba(255,255,255,0.94)',
   },
   inputShellError: {
     borderColor: colors.danger,
@@ -2057,10 +1793,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  textInputCompact: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
   textAreaInput: {
     minHeight: 112,
     textAlignVertical: 'top',
@@ -2072,19 +1804,14 @@ const styles = StyleSheet.create({
   selectShell: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.lg,
-    backgroundColor: platform.isWeb ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.95)',
+    borderColor: colors.gray300,
+    borderRadius: radius.md,
+    backgroundColor: platform.isWeb ? colors.white : 'rgba(255,255,255,0.94)',
     paddingHorizontal: 14,
     paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  selectShellCompact: {
-    minHeight: 42,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
   },
   selectValue: {
     ...typography.body,
@@ -2096,8 +1823,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.lg,
     padding: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
   },
   toggleTitle: {
     ...typography.bodyStrong,
@@ -2131,8 +1858,8 @@ const styles = StyleSheet.create({
   },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.72)',
-    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
     padding: 4,
     gap: 4,
   },
@@ -2148,7 +1875,7 @@ const styles = StyleSheet.create({
   segmentedItemActive: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
   },
   segmentedText: {
     ...typography.captionStrong,
@@ -2174,11 +1901,9 @@ const styles = StyleSheet.create({
     minHeight: 84,
   },
   statTileValue: {
-    fontFamily: typography.title.fontFamily,
     fontSize: 24,
     lineHeight: 28,
     fontWeight: '700',
-    letterSpacing: -0.2,
     marginBottom: 4,
   },
   statTileLabel: {

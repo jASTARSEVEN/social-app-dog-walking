@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { fetchUserStatsByUsername, persistUserProfileToSupabase } from '../lib/authProfile';
-import { uploadAvatarImageToSupabase, uploadPetImageToSupabase } from '../lib/supabaseStorage';
 import { loadWalkHistory } from '../localPersistence';
 import {
   Image,
@@ -10,8 +9,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  type TextInputProps,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -39,7 +36,6 @@ import { badgeProgress } from '../constants/profileBadges';
 import { uniqueImageUris } from '../defaults';
 import { colors, radius, spacing, typography } from '../theme';
 import { Pet, Post, UserProfile, WalkHistoryEntry } from '../types';
-import { sanitizeUsernameInput, validateUsername } from '../username';
 import {
   AppButton,
   AppModal,
@@ -75,9 +71,6 @@ export function EnhancedProfile({
   onLogout?: () => void;
   authUserId?: string | null;
 }) {
-  const { width } = useWindowDimensions();
-  const isCompact = width < 360;
-  const isNarrow = width < 340;
   const [activeTab, setActiveTab] = useState<'posts' | 'saved'>('posts');
   const [showSettings, setShowSettings] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -135,13 +128,13 @@ export function EnhancedProfile({
               {isOwnProfile ? (
                 <>
                   <AppButton
-                    variant="header"
+                    variant="ghost"
                     size="icon"
                     icon={<LogOut size={20} color={colors.text} />}
                     onPress={() => setShowLogoutConfirm(true)}
                   />
                   <AppButton
-                    variant="header"
+                    variant="ghost"
                     size="icon"
                     icon={<Settings size={20} color={colors.text} />}
                     onPress={() => setShowSettings(true)}
@@ -150,19 +143,19 @@ export function EnhancedProfile({
               ) : (
                 <>
                   <AppButton
-                    variant="header"
+                    variant="ghost"
                     size="icon"
                     icon={<Share2 size={20} color={colors.text} />}
                     onPress={handleShareProfile}
                   />
                   <AppButton
-                    variant="header"
+                    variant="ghost"
                     size="icon"
                     icon={<MessageCircle size={20} color={colors.text} />}
                     onPress={() =>
                       showAppNotice(
                         'Direct messages',
-                        `You can message ${profile.username} from their public profile.`,
+                        `You can message ${profile.username} from their public profile view.`,
                       )
                     }
                   />
@@ -173,12 +166,12 @@ export function EnhancedProfile({
         />
 
         <View style={styles.profileBody}>
-          <View style={[styles.profileHero, isCompact && styles.profileHeroCompact]}>
+          <View style={styles.profileHero}>
             <Avatar uri={profile.avatar} label={profile.username} size={86} borderColor={colors.primary} />
             <View style={styles.profileStats}>
-              <Counter value={profile.posts} label="Posts" />
-              <Counter value={profile.followers} label="Followers" />
-              <Counter value={profile.following} label="Following" />
+              <Counter value={profile.posts} label="posts" />
+              <Counter value={profile.followers} label="followers" />
+              <Counter value={profile.following} label="following" />
             </View>
           </View>
 
@@ -192,18 +185,18 @@ export function EnhancedProfile({
             occupation={profile.occupation}
           />
 
-          <View style={[styles.profileActions, isCompact && styles.profileActionsCompact]}>
+          <View style={styles.profileActions}>
             {isOwnProfile ? (
               <>
                 <AppButton
-                  label="Edit profile"
+                  label="Edit Profile"
                   variant="outline"
                   fullWidth
                   style={{ flex: 1 }}
                   onPress={onEditProfile}
                 />
                 <AppButton
-                  label="Share profile"
+                  label="Share Profile"
                   variant="outline"
                   fullWidth
                   style={{ flex: 1 }}
@@ -218,8 +211,8 @@ export function EnhancedProfile({
                   style={{ flex: 1 }}
                   onPress={() =>
                     showAppNotice(
-                      'Follow profile',
-                      `You can follow ${profile.username} from their public profile.`,
+                      'Follow this profile',
+                      `You can follow ${profile.username} from their public profile view.`,
                     )
                   }
                 />
@@ -231,7 +224,7 @@ export function EnhancedProfile({
                   onPress={() =>
                     showAppNotice(
                       'Open messages',
-                      `Start a conversation with ${profile.username} from their public profile.`,
+                      `Start a conversation with ${profile.username} from their public profile page.`,
                     )
                   }
                 />
@@ -242,7 +235,6 @@ export function EnhancedProfile({
           <WalkingStatsProfile
             lifetimeDistance={walkStats.lifetimeKm}
             petName="Max & Luna"
-            compact={isCompact}
             summaryStats={{
               totalWalks: walkStats.totalWalks,
               weekKm: walkStats.weekKm,
@@ -253,11 +245,11 @@ export function EnhancedProfile({
           <View style={styles.petsSection}>
             <View style={styles.petsTitleRow}>
               <Dog size={20} color={colors.primary} />
-              <Text style={styles.sectionTitle}>My pets</Text>
+              <Text style={styles.sectionTitle}>My Pets</Text>
             </View>
             <View style={styles.petGrid}>
               {profile.pets.map((pet) => (
-                <PetCard key={pet.id} pet={pet} compact={isNarrow} />
+                <PetCard key={pet.id} pet={pet} />
               ))}
             </View>
           </View>
@@ -293,7 +285,7 @@ export function EnhancedProfile({
             <ProfileGrid
               posts={savedPosts}
               isLoading={isLoadingPosts}
-              emptyMessage="No saved posts yet."
+              emptyMessage="No wishlist items yet"
               emptyIcon={<Bookmark size={42} color={colors.gray300} />}
             />
           )}
@@ -305,20 +297,20 @@ export function EnhancedProfile({
         onClose={() => setShowSettings(false)}
         presentation="center"
       >
-        <Text style={styles.dialogTitle}>Profile settings</Text>
+        <Text style={styles.dialogTitle}>Profile Settings</Text>
         <Text style={styles.dialogSubtitle}>
-          Manage how your profile and reminders appear in Pawchio.
+          Adjust the essentials for how Pawchio surfaces your profile and reminders.
         </Text>
         <View style={styles.dialogStack}>
           <ToggleRow
             title="Public profile"
-            description={publicProfile ? 'Anyone on Pawchio can discover your profile.' : 'Only approved connections can discover your profile.'}
+            description={publicProfile ? 'Anyone on Pawchio can discover you.' : 'Only approved connections can discover you.'}
             value={publicProfile}
             onValueChange={setPublicProfile}
           />
           <ToggleRow
             title="Walk reminders"
-            description={walkReminders ? 'Daily walk reminders are enabled.' : 'Daily walk reminders are paused.'}
+            description={walkReminders ? 'You will keep getting daily walk nudges.' : 'Daily walk nudges are paused.'}
             value={walkReminders}
             onValueChange={setWalkReminders}
           />
@@ -329,7 +321,7 @@ export function EnhancedProfile({
             onValueChange={setNearbyAlerts}
           />
           <AppButton
-            label="Copy profile link"
+            label="Copy Profile Link"
             variant="outline"
             fullWidth
             onPress={async () => {
@@ -350,18 +342,18 @@ export function EnhancedProfile({
       >
         <Text style={styles.dialogTitle}>Log out of Pawchio?</Text>
         <Text style={styles.dialogSubtitle}>
-          You'll end your current session and return to the sign-in screen.
+          You will leave your profile session and return to the login flow.
         </Text>
         <View style={styles.dialogButtonRow}>
           <AppButton
-            label="Stay signed in"
+            label="Stay Logged In"
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
             onPress={() => setShowLogoutConfirm(false)}
           />
           <AppButton
-            label="Log out"
+            label="Log Out"
             variant="danger"
             fullWidth
             style={{ flex: 1 }}
@@ -399,9 +391,6 @@ export function ViewOtherProfile({
   isFollowing?: boolean;
   authUserId?: string | null;
 }) {
-  const { width } = useWindowDimensions();
-  const isCompact = width < 360;
-  const isNarrow = width < 340;
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged'>('posts');
   const [following, setFollowing] = useState(isFollowing);
   const [tableStats, setTableStats] = useState({
@@ -525,12 +514,12 @@ export function ViewOtherProfile({
         />
 
         <View style={styles.profileBody}>
-          <View style={[styles.profileHero, isCompact && styles.profileHeroCompact]}>
+          <View style={styles.profileHero}>
             <Avatar uri={profile.avatar} label={profile.username} size={86} borderColor={colors.primary} />
             <View style={styles.profileStats}>
-              <Counter value={isStatsLoading ? '...' : tableStats.posts} label="Posts" />
-              <Counter value={isStatsLoading ? '...' : tableStats.followers} label="Followers" />
-              <Counter value={isStatsLoading ? '...' : tableStats.following} label="Following" />
+              <Counter value={isStatsLoading ? '...' : tableStats.posts} label="posts" />
+              <Counter value={isStatsLoading ? '...' : tableStats.followers} label="followers" />
+              <Counter value={isStatsLoading ? '...' : tableStats.following} label="following" />
             </View>
           </View>
 
@@ -544,7 +533,7 @@ export function ViewOtherProfile({
             occupation={profile.occupation}
           />
 
-          <View style={[styles.profileActions, isCompact && styles.profileActionsCompact]}>
+          <View style={styles.profileActions}>
             <AppButton
               label={following ? 'Following' : 'Follow'}
               variant={following ? 'secondary' : 'primary'}
@@ -561,20 +550,16 @@ export function ViewOtherProfile({
             />
           </View>
 
-          <WalkingStatsProfile
-            lifetimeDistance={viewerLifetimeDistanceKm}
-            petName="Buddy"
-            compact={isCompact}
-          />
+          <WalkingStatsProfile lifetimeDistance={viewerLifetimeDistanceKm} petName="Buddy" />
 
           <View style={styles.petsSection}>
             <View style={styles.petsTitleRow}>
               <Dog size={20} color={colors.primary} />
-              <Text style={styles.sectionTitle}>Pets</Text>
+              <Text style={styles.sectionTitle}>Their Pets</Text>
             </View>
             <View style={styles.petGrid}>
               {profile.pets.map((pet) => (
-                <PetCard key={pet.id} pet={pet} compact={isNarrow} />
+                <PetCard key={pet.id} pet={pet} />
               ))}
             </View>
           </View>
@@ -597,7 +582,7 @@ export function ViewOtherProfile({
             />
           ) : (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyStateText}>No tagged posts yet.</Text>
+              <Text style={styles.emptyStateText}>No tagged posts yet</Text>
             </View>
           )}
         </View>
@@ -610,7 +595,7 @@ export function ViewOtherProfile({
       >
         <Text style={styles.dialogTitle}>Message {profile.username}</Text>
         <Text style={styles.dialogSubtitle}>
-          Start a conversation about walks, playdates, or local spots.
+          Start the conversation about dog walks, playdates, or local spots.
         </Text>
         <ProfileTextArea label="Message" value={message} onChange={setMessage} />
         <View style={styles.dialogButtonRow}>
@@ -650,40 +635,12 @@ export function EditProfile({
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = async () => {
-    const usernameError = validateUsername(formData.username);
-    if (usernameError) {
-      showAppNotice('Invalid username', usernameError);
-      return;
-    }
-
     if (isSupabaseConfigured) {
       setIsSaving(true);
-      const avatarResult = await uploadAvatarImageToSupabase(formData.avatar, authUserId);
-      if (!avatarResult.ok) {
-        setIsSaving(false);
-        showAppNotice("Couldn't upload photo", avatarResult.message);
-        return;
-      }
-
-      const petsNext = formData.pets.slice();
-      for (let i = 0; i < petsNext.length; i += 1) {
-        const pet = petsNext[i];
-        const petResult = await uploadPetImageToSupabase(pet.image, pet.id, authUserId);
-        if (!petResult.ok) {
-          setIsSaving(false);
-          showAppNotice("Couldn't upload pet photo", petResult.message);
-          return;
-        }
-        petsNext[i] = { ...pet, image: petResult.publicUrl };
-      }
-
-      const result = await persistUserProfileToSupabase(
-        { ...formData, avatar: avatarResult.publicUrl, pets: petsNext },
-        authUserId,
-      );
+      const result = await persistUserProfileToSupabase(formData, authUserId);
       setIsSaving(false);
       if (!result.ok) {
-        showAppNotice("Couldn't save profile", result.message);
+        showAppNotice('Could not save profile', result.message);
         return;
       }
       onSave(result.profile);
@@ -721,6 +678,7 @@ export function EditProfile({
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.7,
+      base64: true,
     });
 
     if (result.canceled || !result.assets?.length) {
@@ -728,10 +686,19 @@ export function EditProfile({
     }
 
     const asset = result.assets[0];
+    const mimeType =
+      asset.mimeType && asset.mimeType.startsWith('image/')
+        ? asset.mimeType
+        : 'image/jpeg';
+
+    if (asset.base64?.trim()) {
+      return `data:${mimeType};base64,${asset.base64}`;
+    }
+
     const localUri = asset.uri?.trim();
     if (!localUri) {
       showAppNotice(
-        "Couldn't use image",
+        'Could not use image',
         'The selected image did not include a usable file path.',
       );
       return null;
@@ -809,10 +776,10 @@ export function EditProfile({
             onPress={onBack}
           />
         }
-        title="Edit profile"
+        title="Edit Profile"
         right={
           <AppButton
-            label={isSaving ? 'Saving...' : 'Save'}
+            label={isSaving ? 'Saving…' : 'Save'}
             size="sm"
             disabled={isSaving}
             onPress={() => void handleSave()}
@@ -829,20 +796,12 @@ export function EditProfile({
             </View>
           </Pressable>
           <Pressable onPress={() => setShowAvatarPicker(true)}>
-            <Text style={styles.changePhotoText}>Change profile photo</Text>
+            <Text style={styles.changePhotoText}>Change Profile Photo</Text>
           </Pressable>
         </View>
 
         <Card style={styles.formCard}>
-          <ProfileInput
-            label="Username"
-            value={formData.username}
-            onChange={(value) =>
-              setFormData({ ...formData, username: sanitizeUsernameInput(value) })
-            }
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+          <ProfileInput label="Username" value={formData.username} onChange={(value) => setFormData({ ...formData, username: value })} />
           <ProfileTextArea label="Bio" value={formData.bio} onChange={(value) => setFormData({ ...formData, bio: value })} />
         </Card>
 
@@ -883,7 +842,7 @@ export function EditProfile({
         </View>
 
         <View style={styles.formSection}>
-          <Text style={styles.formSectionTitle}>Professional experience</Text>
+          <Text style={styles.formSectionTitle}>Professional Experience</Text>
           <Card style={styles.formCard}>
             <ProfileInput
               label="Job Title"
@@ -912,7 +871,7 @@ export function EditProfile({
           <View style={styles.formSectionHeader}>
             <Text style={styles.formSectionTitle}>My Pets</Text>
             <AppButton
-              label="Add pet"
+              label="Add Pet"
               size="sm"
               variant="outline"
               icon={<Plus size={16} color={colors.primary} />}
@@ -1125,12 +1084,10 @@ export function EducationCareerStrip({
 export function WalkingStatsProfile({
   lifetimeDistance,
   petName = 'your pet',
-  compact = false,
   summaryStats,
 }: {
   lifetimeDistance: number;
   petName?: string;
-  compact?: boolean;
   summaryStats?: {
     totalWalks: number;
     weekKm: number;
@@ -1167,7 +1124,7 @@ export function WalkingStatsProfile({
           <View style={styles.walkingHeroIcon}>
             <Dog size={16} color={colors.white} />
           </View>
-          <Text style={styles.walkingHeroTitle}>Walking statistics</Text>
+          <Text style={styles.walkingHeroTitle}>Walking Statistics</Text>
         </View>
 
         <View style={styles.walkingHeroMetric}>
@@ -1178,7 +1135,7 @@ export function WalkingStatsProfile({
           <Text style={styles.walkingHeroSubtitle}>walked with {petName}</Text>
         </View>
 
-        <View style={[styles.walkingHeroStats, compact && styles.walkingHeroStatsCompact]}>
+        <View style={styles.walkingHeroStats}>
           <MiniCounter value={totalWalksText} label="Total Walks" />
           <MiniCounter value={weekKmText} label="This Week" />
           <MiniCounter
@@ -1198,64 +1155,26 @@ export function WalkingStatsProfile({
           <Badge label={`${unlockedCount}/${computedBadgeProgress.length}`} variant="primary" />
         </View>
 
-        <View style={[styles.badgeGrid, compact && styles.badgeGridCompact]}>
-          {computedBadgeProgress.map((badge, index) => {
-            const tone = getBadgeTone(index);
-            const progress = Math.min((lifetimeDistance / badge.distance) * 100, 100);
-            const remainingDistance = Math.max(Math.ceil(badge.distance - lifetimeDistance), 0);
-
-            return (
-              <View
-                key={badge.id}
-                style={[
-                  styles.badgeTile,
-                  compact && styles.badgeTileCompact,
-                  {
-                    backgroundColor: tone.backgroundColor,
-                    borderColor: tone.borderColor,
-                  },
-                ]}
-              >
-                <View style={styles.badgeTileTopRow}>
-                  <View
-                    style={[
-                      styles.badgeEmojiShell,
-                      { backgroundColor: tone.iconBackgroundColor },
-                    ]}
-                  >
-                    <Text style={[styles.badgeEmoji, !badge.unlocked && { opacity: 0.55 }]}>
-                      {badge.icon}
-                    </Text>
-                  </View>
-                  <Badge
-                    label={badge.unlocked ? 'Unlocked' : `${badge.distance} km`}
-                    variant={badge.unlocked ? 'primary' : 'outline'}
-                    style={styles.badgeStatusPill}
-                  />
-                </View>
-
-                <View style={styles.badgeTileBody}>
-                  <Text style={[styles.badgeName, !badge.unlocked && { color: colors.textSoft }]}>
-                    {badge.name}
-                  </Text>
-                  <Text style={styles.badgeDistanceLabel}>
-                    {badge.unlocked
-                      ? `${badge.distance} km milestone complete`
-                      : `${remainingDistance} km left to unlock`}
-                  </Text>
-                </View>
-
-                <View style={styles.badgeTileFooter}>
-                  <ProgressBar
-                    progress={progress}
-                    color={badge.unlocked ? tone.accentColor : colors.gray300}
-                    backgroundColor="rgba(255,255,255,0.56)"
-                    height={6}
-                  />
-                </View>
-              </View>
-            );
-          })}
+        <View style={styles.badgeGrid}>
+          {computedBadgeProgress.map((badge) => (
+            <View
+              key={badge.id}
+              style={[
+                styles.badgeTile,
+                badge.unlocked ? styles.badgeTileActive : styles.badgeTileLocked,
+              ]}
+            >
+              <Text style={[styles.badgeEmoji, !badge.unlocked && { opacity: 0.45 }]}>
+                {badge.icon}
+              </Text>
+              <Text style={[styles.badgeName, !badge.unlocked && { color: colors.textSoft }]}>
+                {badge.name}
+              </Text>
+              {badge.unlocked ? (
+                <Badge label="Unlocked" variant="primary" style={{ marginTop: 6 }} />
+              ) : null}
+            </View>
+          ))}
         </View>
 
         {nextBadge ? (
@@ -1285,53 +1204,10 @@ export function WalkingStatsProfile({
   );
 }
 
-function getBadgeTone(index: number) {
-  const tones = [
-    {
-      backgroundColor: 'rgba(52, 87, 213, 0.08)',
-      borderColor: 'rgba(52, 87, 213, 0.16)',
-      iconBackgroundColor: 'rgba(52, 87, 213, 0.14)',
-      accentColor: colors.primary,
-    },
-    {
-      backgroundColor: 'rgba(224, 122, 95, 0.09)',
-      borderColor: 'rgba(224, 122, 95, 0.18)',
-      iconBackgroundColor: 'rgba(224, 122, 95, 0.16)',
-      accentColor: colors.accentWarm,
-    },
-    {
-      backgroundColor: 'rgba(245, 158, 11, 0.09)',
-      borderColor: 'rgba(245, 158, 11, 0.18)',
-      iconBackgroundColor: 'rgba(245, 158, 11, 0.16)',
-      accentColor: colors.accentAmber,
-    },
-    {
-      backgroundColor: 'rgba(22, 163, 74, 0.08)',
-      borderColor: 'rgba(22, 163, 74, 0.18)',
-      iconBackgroundColor: 'rgba(22, 163, 74, 0.14)',
-      accentColor: colors.success,
-    },
-    {
-      backgroundColor: 'rgba(107, 114, 128, 0.08)',
-      borderColor: 'rgba(107, 114, 128, 0.18)',
-      iconBackgroundColor: 'rgba(107, 114, 128, 0.14)',
-      accentColor: colors.gray700,
-    },
-    {
-      backgroundColor: 'rgba(99, 102, 241, 0.08)',
-      borderColor: 'rgba(99, 102, 241, 0.18)',
-      iconBackgroundColor: 'rgba(99, 102, 241, 0.14)',
-      accentColor: '#6366F1',
-    },
-  ] as const;
-
-  return tones[index % tones.length];
-}
-
 export function ProfileGrid({
   posts,
   isLoading = false,
-  emptyMessage = 'No posts yet.',
+  emptyMessage = 'No posts yet',
   emptyIcon,
   canDeletePosts = false,
   onDeletePost,
@@ -1376,7 +1252,7 @@ export function ProfileGrid({
     return (
       <LoadingStateCard
         title="Loading posts"
-        message="Fetching posts."
+        message="Fetching posts from Supabase."
         style={styles.profileGridLoadingCard}
       />
     );
@@ -1430,7 +1306,7 @@ export function ProfileGrid({
             ) : (
               <View style={[styles.selectedPostImage, styles.selectedPostImagePlaceholder]}>
                 <Dog size={30} color={colors.textSoft} />
-                <Text style={styles.selectedPostPlaceholderText}>No photo available</Text>
+                <Text style={styles.selectedPostPlaceholderText}>No photo attached</Text>
               </View>
             )}
             <Text style={styles.dialogTitle}>{selectedPost.petName}</Text>
@@ -1441,7 +1317,7 @@ export function ProfileGrid({
               <View style={styles.dialogStack}>
                 <Text style={styles.dialogTitle}>Delete this post?</Text>
                 <Text style={styles.dialogSubtitle}>
-                  This will remove the post from your profile and feed. This action cannot be undone.
+                  This will remove the post from your profile and feed. You can't undo this.
                 </Text>
                 <View style={styles.dialogButtonRow}>
                   <AppButton
@@ -1452,7 +1328,7 @@ export function ProfileGrid({
                     onPress={() => setShowDeleteConfirm(false)}
                   />
                   <AppButton
-                    label={isDeletingPost ? 'Deleting...' : 'Delete post'}
+                    label={isDeletingPost ? 'Deleting…' : 'Delete Post'}
                     variant="danger"
                     fullWidth
                     style={{ flex: 1 }}
@@ -1466,7 +1342,7 @@ export function ProfileGrid({
               <View style={styles.dialogStack}>
                 <View style={styles.dialogButtonRow}>
                   <AppButton
-                    label="Copy caption"
+                    label="Copy Caption"
                     variant="outline"
                     fullWidth
                     style={{ flex: 1 }}
@@ -1487,7 +1363,7 @@ export function ProfileGrid({
                 </View>
                 {canDeletePosts && onDeletePost ? (
                   <AppButton
-                    label="Delete post"
+                    label="Delete Post"
                     variant="danger"
                     fullWidth
                     icon={<Trash2 size={16} color={colors.white} />}
@@ -1503,14 +1379,14 @@ export function ProfileGrid({
   );
 }
 
-function PetCard({ pet, compact = false }: { pet: Pet; compact?: boolean }) {
+function PetCard({ pet }: { pet: Pet }) {
   const petName = pet.name.trim() || 'Unnamed pet';
   const petBreed = pet.breed.trim() || 'Breed not added';
   const petAge = pet.age.trim();
-  const petBio = pet.bio.trim() || 'No bio added yet.';
+  const petBio = pet.bio.trim() || 'No pet bio yet.';
 
   return (
-    <Card style={[styles.petCard, compact && styles.petCardCompact]}>
+    <Card style={styles.petCard}>
       {pet.image.trim() ? (
         <Image source={{ uri: pet.image }} style={styles.petImage} resizeMode="cover" />
       ) : (
@@ -1629,17 +1505,11 @@ function ProfileInput({
   value,
   onChange,
   compact = false,
-  autoCapitalize,
-  autoCorrect,
-  keyboardType,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   compact?: boolean;
-  autoCapitalize?: TextInputProps['autoCapitalize'];
-  autoCorrect?: boolean;
-  keyboardType?: TextInputProps['keyboardType'];
 }) {
   return (
     <View style={{ gap: 6 }}>
@@ -1649,9 +1519,6 @@ function ProfileInput({
         onChangeText={onChange}
         placeholder={label}
         placeholderTextColor={colors.textSoft}
-        autoCapitalize={autoCapitalize}
-        autoCorrect={autoCorrect}
-        keyboardType={keyboardType}
         style={[styles.profileTextInput, compact && { minHeight: 38 }]}
       />
     </View>
@@ -1719,9 +1586,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xxl,
   },
-  profileHeroCompact: {
-    gap: spacing.lg,
-  },
   profileStats: {
     flex: 1,
     flexDirection: 'row',
@@ -1731,11 +1595,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   counterValue: {
-    fontFamily: typography.title.fontFamily,
     fontSize: 22,
     lineHeight: 26,
     fontWeight: '700',
-    letterSpacing: -0.15,
     color: colors.text,
   },
   counterLabel: {
@@ -1758,9 +1620,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  profileActionsCompact: {
-    flexWrap: 'wrap',
-  },
   petsSection: {
     gap: spacing.md,
   },
@@ -1781,9 +1640,6 @@ const styles = StyleSheet.create({
   petCard: {
     width: '47.8%',
     overflow: 'hidden',
-  },
-  petCardCompact: {
-    width: '100%',
   },
   petImage: {
     width: '100%',
@@ -1982,11 +1838,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   walkingHeroValue: {
-    fontFamily: typography.title.fontFamily,
     fontSize: 42,
     lineHeight: 46,
     fontWeight: '700',
-    letterSpacing: -0.5,
     color: colors.white,
   },
   walkingHeroUnit: {
@@ -2006,10 +1860,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  walkingHeroStatsCompact: {
-    flexWrap: 'wrap',
-    rowGap: spacing.sm,
-  },
   miniCounter: {
     flex: 1,
     alignItems: 'center',
@@ -2020,11 +1870,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   miniCounterValue: {
-    fontFamily: typography.title.fontFamily,
     fontSize: 18,
     lineHeight: 22,
     fontWeight: '700',
-    letterSpacing: -0.1,
     color: colors.white,
   },
   miniCounterLabel: {
@@ -2050,77 +1898,46 @@ const styles = StyleSheet.create({
   badgeGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  badgeGridCompact: {
     gap: spacing.md,
   },
   badgeTile: {
-    width: '47.5%',
-    minHeight: 152,
-    borderRadius: radius.xl,
-    paddingHorizontal: spacing.md,
+    width: '30.8%',
+    minHeight: 112,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.md,
-    borderWidth: 1,
-    alignItems: 'stretch',
-    justifyContent: 'space-between',
-    overflow: 'hidden',
-  },
-  badgeTileCompact: {
-    width: '100%',
-    minHeight: 138,
-  },
-  badgeTileTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  badgeEmojiShell: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  badgeTileActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  badgeTileLocked: {
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
   badgeEmoji: {
     fontSize: 28,
-    lineHeight: 32,
-  },
-  badgeStatusPill: {
-    marginTop: 0,
-  },
-  badgeTileBody: {
-    gap: 6,
+    marginBottom: 6,
   },
   badgeName: {
-    fontFamily: typography.h3.fontFamily,
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: '700',
+    ...typography.captionStrong,
     color: colors.text,
-    textAlign: 'left',
-    letterSpacing: -0.2,
-  },
-  badgeDistanceLabel: {
-    ...typography.caption,
-    color: colors.textMuted,
-  },
-  badgeTileFooter: {
-    gap: 6,
+    textAlign: 'center',
   },
   nextGoalCard: {
-    backgroundColor: 'rgba(245, 158, 11, 0.08)',
-    borderColor: 'rgba(245, 158, 11, 0.18)',
+    backgroundColor: colors.warningSoft,
+    borderColor: '#FCD34D',
     borderWidth: 1,
-    borderRadius: radius.xl,
+    borderRadius: radius.md,
     padding: spacing.md,
     flexDirection: 'row',
     gap: spacing.md,
   },
   nextGoalEmoji: {
-    fontSize: 30,
-    lineHeight: 34,
+    fontSize: 26,
   },
   nextGoalHeader: {
     flexDirection: 'row',

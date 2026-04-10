@@ -32,9 +32,6 @@ yarn-error.*
 .env
 .env*.local
 
-# Codex
-.codex
-
 # typescript
 *.tsbuildinfo
 

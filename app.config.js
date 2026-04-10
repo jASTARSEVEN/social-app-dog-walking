@@ -6,7 +6,7 @@ const LOCATION_PLUGIN = [
     locationWhenInUsePermission:
       'Pawchio uses your location to track walks and show nearby dog-friendly places.',
     locationAlwaysAndWhenInUsePermission:
-      'Pawchio uses your location to track walks and show nearby dog-friendly places while you use the app.',
+      'Pawchio uses your location to keep walk tracking and nearby place alerts running while the app is in the background.',
     isIosBackgroundLocationEnabled: false,
     isAndroidBackgroundLocationEnabled: false,
   },
@@ -66,11 +66,6 @@ module.exports = ({ config }) => {
     process.env.supabase_key,
     process.env.SUPABASE_KEY,
   );
-  const sentryDsn = firstDefined(
-    process.env.EXPO_PUBLIC_SENTRY_DSN,
-    process.env.sentry_dsn,
-    process.env.SENTRY_DSN,
-  );
   const mapPluginConfig = buildMapPluginConfig(process.env);
   const plugins = replacePlugin(
     replacePlugin(
@@ -79,40 +74,14 @@ module.exports = ({ config }) => {
     ),
     ['react-native-maps', mapPluginConfig],
   );
-  const ios = config.ios ?? {};
-  const android = config.android ?? {};
-  const web = config.web ?? {};
 
   return {
     ...config,
-    icon: './assets/icon.png',
-    splash: {
-      image: './assets/splash.png',
-      resizeMode: 'contain',
-      backgroundColor: '#FFFBF7',
-    },
-    ios: {
-      ...ios,
-      buildNumber: ios.buildNumber ?? '1',
-    },
-    android: {
-      ...android,
-      versionCode: android.versionCode ?? 1,
-      adaptiveIcon: {
-        foregroundImage: './assets/adaptive-icon.png',
-        backgroundColor: '#3457D5',
-      },
-    },
-    web: {
-      ...web,
-      favicon: './assets/favicon.png',
-    },
     plugins,
     extra: {
       ...config.extra,
       ...(supabaseUrl ? { supabaseUrl } : {}),
       ...(supabaseAnonKey ? { supabaseAnonKey } : {}),
-      ...(sentryDsn ? { sentryDsn } : {}),
       googleMapsConfigured: Object.keys(mapPluginConfig).length > 0,
     },
   };
