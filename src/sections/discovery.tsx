@@ -13,6 +13,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -53,6 +54,7 @@ import {
 } from '../actions';
 import { AppMap, type AppMapMarker } from '../components/AppMap';
 import { uniqueImageUris } from '../defaults';
+import { normalizeUsername } from '../username';
 import {
   distanceBetweenMeters,
   formatDistanceFromMeters,
@@ -254,10 +256,6 @@ function getEventDateError(value: string) {
   }
 
   return null;
-}
-
-function normalizeUsername(username: string) {
-  return username.trim().toLowerCase();
 }
 
 function isSameUsername(left: string, right: string) {
@@ -570,8 +568,8 @@ async function pickImageFromDevice() {
     showAppNotice(
       'Photo access needed',
       permission.canAskAgain
-        ? 'Allow Pawchio to access your photo library so you can upload pictures.'
-        : 'Enable photo library access in your device settings to upload pictures.',
+        ? 'Allow Pawchio to access your photo library so you can upload photos.'
+        : 'Enable photo library access in your device settings to upload photos.',
     );
     return null;
   }
@@ -581,7 +579,6 @@ async function pickImageFromDevice() {
     allowsEditing: true,
     aspect: [1, 1],
     quality: 0.7,
-    base64: true,
   });
 
   if (result.canceled || !result.assets?.length) {
@@ -589,19 +586,10 @@ async function pickImageFromDevice() {
   }
 
   const asset = result.assets[0];
-  const mimeType =
-    asset.mimeType && asset.mimeType.startsWith('image/')
-      ? asset.mimeType
-      : 'image/jpeg';
-
-  if (asset.base64?.trim()) {
-    return `data:${mimeType};base64,${asset.base64}`;
-  }
-
   const localUri = asset.uri?.trim();
   if (!localUri) {
     showAppNotice(
-      'Could not use image',
+      "Couldn't use image",
       'The selected image did not include a usable file path.',
     );
     return null;
@@ -619,6 +607,8 @@ export function SearchTab({
   isLoadingPosts?: boolean;
   onBack: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 360;
   const [query, setQuery] = useState('');
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
 
@@ -638,7 +628,7 @@ export function SearchTab({
       <AppHeader
         left={
           <AppButton
-            variant="ghost"
+            variant="header"
             size="icon"
             icon={<ArrowLeft size={20} color={colors.text} />}
             onPress={onBack}
@@ -649,7 +639,7 @@ export function SearchTab({
           <InputField
             value={query}
             onChangeText={setQuery}
-            placeholder="Search pets, owners, breeds..."
+            placeholder="Search pets, owners, or breeds"
             icon={<Search size={18} color={colors.textSoft} />}
           />
         }
@@ -658,7 +648,7 @@ export function SearchTab({
       {showLoadingState ? (
         <LoadingStateCard
           title="Loading search results"
-          message="Fetching posts from Supabase."
+          message="Fetching posts."
           style={styles.searchLoadingCard}
         />
       ) : filteredPosts.length ? (
@@ -666,7 +656,7 @@ export function SearchTab({
           {filteredPosts.map((post) => (
             <Pressable
               key={post.id}
-              style={styles.imageGridTile}
+              style={[styles.imageGridTile, isCompact && styles.imageGridTileCompact]}
               onPress={() => setSelectedPost(post)}
             >
               {post.image.trim() ? (
@@ -682,9 +672,9 @@ export function SearchTab({
       ) : (
         <View style={styles.emptyStateCard}>
           <Search size={24} color={colors.primary} />
-          <Text style={styles.emptyStateTitle}>No posts yet</Text>
+          <Text style={styles.emptyStateTitle}>No posts found</Text>
           <Text style={styles.emptyStateBody}>
-            Posts you create or load from Supabase will appear here for search.
+            Posts you create or load will appear here.
           </Text>
         </View>
       )}
@@ -705,7 +695,7 @@ export function SearchTab({
             ) : (
               <View style={[styles.selectedPreviewImage, styles.selectedPreviewPlaceholder]}>
                 <Dog size={30} color={colors.textSoft} />
-                <Text style={styles.selectedPreviewPlaceholderText}>No photo attached</Text>
+                <Text style={styles.selectedPreviewPlaceholderText}>No photo available</Text>
               </View>
             )}
             <Text style={styles.modalDialogTitle}>{selectedPost.petName}</Text>
@@ -714,7 +704,7 @@ export function SearchTab({
             </Text>
             <View style={styles.formActionRow}>
               <AppButton
-                label="Copy Caption"
+                label="Copy caption"
                 variant="outline"
                 fullWidth
                 style={{ flex: 1 }}
@@ -776,7 +766,7 @@ export function NotificationsTab({
       <AppHeader
         left={
           <AppButton
-            variant="ghost"
+            variant="header"
             size="icon"
             icon={<ArrowLeft size={20} color={colors.text} />}
             onPress={onBack}
@@ -801,7 +791,7 @@ export function NotificationsTab({
           <AlertCircle size={24} color={colors.primary} />
           <Text style={styles.emptyStateTitle}>No notifications yet</Text>
           <Text style={styles.emptyStateBody}>
-            New activity like buddy messages, group chats, map pins, and walk shares will land here.
+            New activity, messages, map pins, and walk shares will appear here.
           </Text>
         </View>
       )}
@@ -1049,6 +1039,9 @@ export function FindPage({
   onOpenChat: (peerUsername: string) => void;
   authUserId?: string | null;
 }) {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 360;
+  const isNarrow = width < 340;
   const [activeTab, setActiveTab] = useState<
     'buddies' | 'activities' | 'post-buddy' | 'post-event'
   >('buddies');
@@ -1086,7 +1079,7 @@ export function FindPage({
           setBuddyPosts(result.buddyPosts);
           setActivityItems(result.activityItems);
         } else {
-          showAppNotice('Could not load discovery posts', result.message);
+          showAppNotice("Couldn't load discovery posts", result.message);
           setBuddyPosts([]);
           setActivityItems([]);
         }
@@ -1110,7 +1103,7 @@ export function FindPage({
           title="Find"
           body={
             <View style={styles.findButtonRowWrap}>
-              <View style={styles.findButtonRow}>
+              <View style={[styles.findButtonRow, isCompact && styles.findButtonRowCompact]}>
                 <AppButton
                   label="Buddies"
                   variant={activeTab === 'buddies' ? 'outline' : 'ghost'}
@@ -1118,6 +1111,7 @@ export function FindPage({
                   fullWidth
                   style={[
                     styles.findTabButton,
+                    isCompact && styles.findTabButtonCompact,
                     activeTab === 'buddies' && styles.findTabButtonActive,
                   ]}
                   icon={<Users size={20} color={activeTab === 'buddies' ? colors.primary : colors.text} />}
@@ -1130,6 +1124,7 @@ export function FindPage({
                   fullWidth
                   style={[
                     styles.findTabButton,
+                    isCompact && styles.findTabButtonCompact,
                     activeTab === 'activities' && styles.findTabButtonActive,
                   ]}
                   icon={<Compass size={20} color={activeTab === 'activities' ? colors.primary : colors.text} />}
@@ -1139,7 +1134,7 @@ export function FindPage({
                   label="Post"
                   size="sm"
                   fullWidth
-                  style={styles.findPostButton}
+                  style={[styles.findPostButton, isCompact && styles.findPostButtonCompact]}
                   icon={<Plus size={20} color={colors.white} />}
                   onPress={() => setShowPostOptions(true)}
                 />
@@ -1155,6 +1150,7 @@ export function FindPage({
             authUserId={authUserId}
             resolvedUserLocation={resolvedUserLocation}
             onOpenChat={onOpenChat}
+            compactMode={isNarrow}
             onDeleteOwnPost={async (post) => {
               const previous = buddyPosts;
               setBuddyPosts((current) =>
@@ -1168,14 +1164,14 @@ export function FindPage({
                 );
                 if (!result.ok) {
                   setBuddyPosts(previous);
-                  showAppNotice('Could not delete post', result.message);
+                  showAppNotice("Couldn't delete post", result.message);
                   return;
                 }
               }
 
               showAppNotice(
                 'Post deleted',
-                'Your buddy post was removed successfully.',
+                'Your buddy post has been removed.',
               );
             }}
             isLoading={isLoadingDiscovery}
@@ -1187,6 +1183,7 @@ export function FindPage({
             viewerProfile={viewerProfile}
             authUserId={authUserId}
             resolvedUserLocation={resolvedUserLocation}
+            compactMode={isNarrow}
             isLoading={isLoadingDiscovery}
           />
         ) : null}
@@ -1197,7 +1194,7 @@ export function FindPage({
             onSaveDraft={(title) =>
               showAppNotice(
                 'Buddy draft saved',
-                `${title || 'Your buddy search'} is ready to revisit later.`,
+                `${title || 'Your buddy search'} was saved as a draft.`,
               )
             }
             onPost={(post) => {
@@ -1205,7 +1202,7 @@ export function FindPage({
               setActiveTab('buddies');
               showAppNotice(
                 'Buddy search posted',
-                'Your one-on-one buddy request is now live for the community.',
+                'Your one-on-one buddy request is now live.',
               );
             }}
           />
@@ -1217,7 +1214,7 @@ export function FindPage({
             onSaveDraft={(title) =>
               showAppNotice(
                 'Activity draft saved',
-                `${title || 'Your activity'} is ready to publish later.`,
+                `${title || 'Your activity'} was saved as a draft.`,
               )
             }
             onPublish={(activity) => {
@@ -1239,11 +1236,11 @@ export function FindPage({
       >
         <Text style={styles.modalDialogTitle}>What would you like to post?</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Choose an option to post a new item.
+          Choose a format to create a new post.
         </Text>
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
           <AppButton
-            label="Post a 1-on-1 Buddy Search"
+            label="Post a 1-on-1 buddy search"
             variant="outline"
             icon={<Users size={22} color={colors.primary} />}
             style={styles.modalOptionButton}
@@ -1253,7 +1250,7 @@ export function FindPage({
             }}
           />
           <AppButton
-            label="Post a Group Activity"
+            label="Post a group activity"
             icon={<Calendar size={22} color={colors.white} />}
             style={styles.modalOptionButton}
             onPress={() => {
@@ -1274,6 +1271,7 @@ function FindBuddiesTab({
   resolvedUserLocation,
   onOpenChat,
   onDeleteOwnPost,
+  compactMode = false,
   isLoading = false,
 }: {
   posts: BuddyPost[];
@@ -1282,6 +1280,7 @@ function FindBuddiesTab({
   resolvedUserLocation?: Coordinate | null;
   onOpenChat: (peerUsername: string) => void;
   onDeleteOwnPost: (post: BuddyPost) => Promise<void>;
+  compactMode?: boolean;
   isLoading?: boolean;
 }) {
   const [filter, setFilter] = useState<'all' | 'today' | 'nearby' | 'large'>('all');
@@ -1376,7 +1375,7 @@ function FindBuddiesTab({
 
   const handleSwipeComplete = async (post: BuddyPost, direction: 'left' | 'right') => {
     if (isSameUsername(post.username, viewerProfile.username)) {
-      showAppNotice('Your post', 'You cannot like or pass your own buddy request.');
+      showAppNotice('Action unavailable', "You can't like or pass your own buddy request.");
       return;
     }
 
@@ -1403,7 +1402,7 @@ function FindBuddiesTab({
       });
       showAppNotice(
         "It's a match!",
-        `You and ${post.petName} can message each other now.`,
+        `You and ${post.username} can message each other now.`,
       );
     }
 
@@ -1412,7 +1411,7 @@ function FindBuddiesTab({
 
   const toggleJoin = (post: BuddyPost) => {
     if (isSameUsername(post.username, viewerProfile.username)) {
-      showAppNotice('Your post', 'You cannot join your own buddy request.');
+      showAppNotice('Action unavailable', "You can't join your own buddy request.");
       return;
     }
 
@@ -1451,7 +1450,7 @@ function FindBuddiesTab({
 
         {isLoading ? (
           <LoadingStateCard
-            title="Loading buddies"
+            title="Loading buddy posts"
             style={styles.findLoadingCard}
           />
         ) : (
@@ -1562,16 +1561,22 @@ function FindBuddiesTab({
                           variant="primary"
                           icon={<MessageCircle size={16} color={colors.white} />}
                           fullWidth
-                          style={{ flex: 1 }}
+                          style={[
+                            styles.findActionButton,
+                            compactMode && styles.findActionButtonCompact,
+                          ]}
                           disabled={isOwnPost}
                           onPress={() => onOpenChat(post.username)}
                         />
                         <AppButton
-                          label={isOwnPost ? 'Your Post' : joined ? 'Joined' : 'Join Walk'}
+                          label={isOwnPost ? 'Your post' : joined ? 'Joined' : 'Join walk'}
                           icon={<CheckCircle size={16} color={colors.white} />}
                           variant={joined ? 'secondary' : 'primary'}
                           fullWidth
-                          style={{ flex: 1 }}
+                          style={[
+                            styles.findActionButton,
+                            compactMode && styles.findActionButtonCompact,
+                          ]}
                           disabled={isOwnPost}
                           onPress={() => toggleJoin(post)}
                         />
@@ -1585,7 +1590,7 @@ function FindBuddiesTab({
                 <Users size={24} color={colors.primary} />
                 <Text style={styles.emptyStateTitle}>No buddy posts yet</Text>
                 <Text style={styles.emptyStateBody}>
-                  Post your own one-on-one walking buddy request to start the community board.
+                  Publish your one-on-one buddy request to start the community board.
                 </Text>
               </View>
             )}
@@ -1600,7 +1605,7 @@ function FindBuddiesTab({
       >
         <Text style={styles.modalDialogTitle}>Buddy filters</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Jump straight to the type of one-on-one walking match you want to browse.
+          Narrow results to the type of one-on-one walking match you want.
         </Text>
         <View style={styles.dialogChipWrap}>
           <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
@@ -2182,7 +2187,7 @@ export function BuddyChatTab({
     if (!selectedConversationMessages.length) {
       showAppNotice(
         'Select messages',
-        'Tap one or more of your own messages to delete them.',
+        'Select one or more of your messages to delete.',
       );
       return;
     }
@@ -2235,7 +2240,7 @@ export function BuddyChatTab({
 
       if (deletedIds.length !== idsToDelete.length) {
         showAppNotice(
-          'Could not delete some messages',
+          "Couldn't delete some messages",
           `${deletedIds.length} of ${idsToDelete.length} message${idsToDelete.length === 1 ? '' : 's'} were deleted. Please try again to remove the rest.`,
         );
       } else if (deletedIds.length) {
@@ -2315,13 +2320,13 @@ export function BuddyChatTab({
     const draftBeforeSend = draftMessage;
     const nextBody = draftBeforeSend.trim();
     if (!nextBody) {
-      showAppNotice('Write a message', 'Type a quick note before sending.');
+      showAppNotice('Write a message', 'Type a message before sending.');
       return;
     }
 
     if (chatPanel === 'buddy') {
       if (!selectedBuddyThread) {
-        showAppNotice('Pick a chat', 'Choose a buddy conversation.');
+        showAppNotice('Select a chat', 'Choose a buddy conversation first.');
         return;
       }
       const message: BuddyChatMessage = {
@@ -2347,7 +2352,7 @@ export function BuddyChatTab({
         );
         setDraftMessage((current) => (current ? current : draftBeforeSend));
         showAppNotice(
-          'Could not send message',
+          "Couldn't send message",
           error instanceof Error ? error.message : 'Please try again in a moment.',
         );
       });
@@ -2355,7 +2360,7 @@ export function BuddyChatTab({
     }
 
     if (!groupActivityId) {
-      showAppNotice('Pick a group', 'Choose a group activity chat.');
+      showAppNotice('Select a group', 'Choose a group activity chat first.');
       return;
     }
 
@@ -2377,7 +2382,7 @@ export function BuddyChatTab({
       if (ok) return;
       setGroupMessages((current) => current.filter((m) => m.id !== message.id));
       setDraftMessage((current) => (current ? current : draftBeforeSend));
-      showAppNotice('Could not send message', 'Please try again in a moment.');
+      showAppNotice("Couldn't send message", 'Please try again in a moment.');
     });
   };
 
@@ -2503,7 +2508,7 @@ export function BuddyChatTab({
                 <Text style={styles.emptyStateBody}>
                   Connect with buddies (swipe right) or join a group activity in Find.
                 </Text>
-                <AppButton label="Go to Find" onPress={onOpenBuddies} />
+                <AppButton label="Open Find" onPress={onOpenBuddies} />
               </View>
             )}
           </View>
@@ -2611,7 +2616,7 @@ export function BuddyChatTab({
                   <MessageCircle size={28} color={colors.textSoft} />
                   <Text style={styles.emptyStateTitle}>No messages yet</Text>
                   <Text style={styles.emptyStateBody}>
-                    Say hi and plan a walk together.
+                    Say hello and plan a walk together.
                   </Text>
                 </View>
               )}
@@ -2667,7 +2672,7 @@ export function BuddyChatTab({
           ) : (
             <View style={[styles.chatEmptyMessages, { flex: 1 }]}>
               <Text style={styles.emptyStateTitle}>Conversation unavailable</Text>
-              <Text style={styles.emptyStateBody}>Go back and pick another contact.</Text>
+              <Text style={styles.emptyStateBody}>Go back and select another contact.</Text>
               <AppButton label="Back" onPress={backToContacts} />
             </View>
           )}
@@ -2741,7 +2746,7 @@ export function BuddyChatTab({
                 placeholder={
                   chatPanel === 'group'
                     ? 'Message the group...'
-                    : 'Say hi and plan the next walk...'
+                    : 'Say hello and plan the next walk...'
                 }
                 style={styles.chatComposerField}
                 shellStyle={styles.chatComposerInputShell}
@@ -2766,12 +2771,14 @@ function FindActivitiesTab({
   viewerProfile,
   authUserId,
   resolvedUserLocation,
+  compactMode = false,
   isLoading = false,
 }: {
   items: ActivityItem[];
   viewerProfile: UserProfile;
   authUserId?: string | null;
   resolvedUserLocation?: Coordinate | null;
+  compactMode?: boolean;
   isLoading?: boolean;
 }) {
   const [filter, setFilter] = useState<'all' | 'weekend' | 'nearby' | 'playdate'>('all');
@@ -2824,7 +2831,7 @@ function FindActivitiesTab({
 
   const toggleJoin = (activity: ActivityItem) => {
     if (isSameUsername(activity.organizer, viewerProfile.username)) {
-      showAppNotice('Your activity', 'You cannot join your own activity.');
+      showAppNotice('Action unavailable', "You can't join your own activity.");
       return;
     }
 
@@ -2846,7 +2853,7 @@ function FindActivitiesTab({
           : await deleteDiscoveryJoin(activity.id, authUserId);
         if (!result.ok) {
           setJoinedIds(previous);
-          showAppNotice('Could not update join', result.message);
+          showAppNotice("Couldn't update join", result.message);
           return;
         }
       }
@@ -2879,7 +2886,7 @@ function FindActivitiesTab({
         {isLoading ? (
           <LoadingStateCard
             title="Loading activities"
-            message="Fetching the latest group posts from Supabase."
+            message="Fetching the latest group posts."
             style={styles.findLoadingCard}
           />
         ) : visibleItems.length ? (
@@ -2891,6 +2898,7 @@ function FindActivitiesTab({
                 joined={joinedIds.includes(activity.id)}
                 isOwnActivity={isSameUsername(activity.organizer, viewerProfile.username)}
                 resolvedUserLocation={resolvedUserLocation}
+                compactMode={compactMode}
                 onJoin={() => toggleJoin(activity)}
                 onViewDetails={() => setSelectedActivity(activity)}
               />
@@ -2901,21 +2909,21 @@ function FindActivitiesTab({
             <Calendar size={24} color={colors.primary} />
             <Text style={styles.emptyStateTitle}>No activities published yet</Text>
             <Text style={styles.emptyStateBody}>
-              Create the first group meetup, playdate, or walk to populate discovery.
+              Create the first meetup, playdate, or walk to populate discovery.
             </Text>
           </View>
         )}
 
         {filtered.length ? (
           <AppButton
-            label="Load More Activities"
+            label="Load more activities"
             variant="outline"
             style={{ marginHorizontal: spacing.lg }}
             onPress={() => {
               if (visibleCount >= filtered.length) {
                 showAppNotice(
                   'All caught up',
-                  'You have already loaded every matching activity.',
+                  "You've already loaded all matching activities.",
                 );
                 return;
               }
@@ -2933,7 +2941,7 @@ function FindActivitiesTab({
       >
         <Text style={styles.modalDialogTitle}>Activity filters</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Narrow the community events list to the vibe you want.
+          Narrow the events list to the type of activity you want.
         </Text>
         <View style={styles.dialogChipWrap}>
           <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
@@ -3190,8 +3198,8 @@ function PostBuddySearchTab({
       !lookingFor
     ) {
       showAppNotice(
-        'Complete the post first',
-        'Fill in the required title, details, days, location, pet type, walking time, and buddy preference.',
+        'Complete required fields',
+        'Fill in the title, details, days, location, pet type, walking time, and buddy preference.',
       );
       return;
     }
@@ -3212,7 +3220,7 @@ function PostBuddySearchTab({
           authUserId,
         );
         if (!result.ok) {
-          showAppNotice('Could not publish buddy search', result.message);
+          showAppNotice("Couldn't publish buddy search", result.message);
           return;
         }
         nextPost = buildBuddyPost(result.id, 'Just now');
@@ -3244,7 +3252,7 @@ function PostBuddySearchTab({
         authUserId,
       );
       if (!result.ok) {
-        showAppNotice('Could not save draft', result.message);
+        showAppNotice("Couldn't save draft", result.message);
         return;
       }
       onSaveDraft(title.trim());
@@ -3259,20 +3267,20 @@ function PostBuddySearchTab({
       <View style={styles.formScreen}>
       <InfoBanner
         icon={<Users size={18} color={colors.white} />}
-        title="Find 1-on-1 Walking Buddies"
-        description="Post your availability and preferences to find a perfect walking companion for your pet!"
+        title="Find 1-on-1 walking buddies"
+        description="Share your availability and preferences to find a great walking companion for your pet."
         color={colors.primary}
         backgroundColor="#E8EEFF"
       />
 
       <Card style={styles.formCard}>
-        <Text style={styles.formTitle}>Buddy Search Details</Text>
+        <Text style={styles.formTitle}>Buddy search details</Text>
 
-        <InputField label="Post Title *" value={title} onChangeText={setTitle} placeholder="e.g., Looking for morning walking buddy" />
+        <InputField label="Post title *" value={title} onChangeText={setTitle} placeholder="Example: Looking for a morning walking buddy" />
 
         <SelectField
-          label="Your Pet Type *"
-          placeholder="Select your pet type"
+          label="Pet type *"
+          placeholder="Select pet type"
           value={petType}
           onChange={setPetType}
           options={[
@@ -3285,7 +3293,7 @@ function PostBuddySearchTab({
         <View style={styles.formTwoCol}>
           <View style={{ flex: 1 }}>
             <SelectField
-              label="Pet Size"
+              label="Pet size"
               placeholder="Select size"
               value={petSize}
               onChange={setPetSize}
@@ -3299,7 +3307,7 @@ function PostBuddySearchTab({
           </View>
           <View style={{ flex: 1 }}>
             <SelectField
-              label="Pet Age"
+              label="Pet age"
               placeholder="Select age"
               value={petAge}
               onChange={setPetAge}
@@ -3314,17 +3322,17 @@ function PostBuddySearchTab({
         </View>
 
         <InputField
-          label="About You & Your Pet *"
+          label="About you and your pet *"
           value={about}
           onChangeText={setAbout}
-          placeholder="Tell potential buddies about yourself and your pet..."
+          placeholder="Tell potential buddies about you and your pet"
           multiline
           numberOfLines={4}
         />
 
         <SelectField
-          label="Preferred Walking Time *"
-          placeholder="When do you prefer to walk?"
+          label="Preferred walking time *"
+          placeholder="When do you usually walk?"
           value={walkTime}
           onChange={setWalkTime}
           options={[
@@ -3339,7 +3347,7 @@ function PostBuddySearchTab({
         />
 
         <View style={{ gap: spacing.sm }}>
-          <Text style={styles.fieldTitle}>Days Available *</Text>
+          <Text style={styles.fieldTitle}>Days available *</Text>
           <View style={styles.daysGrid}>
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
               <Chip
@@ -3353,7 +3361,7 @@ function PostBuddySearchTab({
         </View>
 
         <InputField
-          label="Preferred Area *"
+          label="Preferred area *"
           value={location}
           onChangeText={handleLocationChange}
           placeholder="Enter your area or neighborhood"
@@ -3365,13 +3373,13 @@ function PostBuddySearchTab({
             {preferredAreaPoint?.label || 'Tap to set preferred area on the map'}
           </Text>
           <Text style={styles.mapPreviewSubtext}>
-            {preferredAreaPoint ? 'Pinned for this buddy search' : 'You can also keep using the area field only'}
+            {preferredAreaPoint ? 'Pinned for this buddy search' : 'You can also use the area field only'}
           </Text>
         </Pressable>
 
         <SelectField
-          label="Distance Willing to Travel"
-          placeholder="How far will you travel?"
+          label="Distance willing to travel"
+          placeholder="How far are you willing to travel?"
           value={travelDistance}
           onChange={setTravelDistance}
           options={[
@@ -3384,8 +3392,8 @@ function PostBuddySearchTab({
         />
 
         <SelectField
-          label="Looking For *"
-          placeholder="What type of buddy are you seeking?"
+          label="Looking for *"
+          placeholder="What type of buddy are you looking for?"
           value={lookingFor}
           onChange={setLookingFor}
           options={[
@@ -3400,26 +3408,26 @@ function PostBuddySearchTab({
         />
 
         <UploadPlaceholder
-          label="Add Pet Photo (Optional)"
+          label="Add pet photo (optional)"
           description="Add a photo of your pet"
           previewUri={selectedPhoto}
           onPress={() => setShowPhotoPicker(true)}
         />
 
         <ToggleRow
-          title="Public Post"
-          description={isPublic ? 'Anyone can see your buddy search' : 'Only approved connections can see this'}
+          title="Public post"
+          description={isPublic ? 'Anyone can see your buddy search.' : 'Only approved connections can see this.'}
           value={isPublic}
           onValueChange={setIsPublic}
         />
 
         <WarningCard>
-          For your safety, meet in public places and let someone know where you're going. Never share personal information until you feel comfortable.
+          For your safety, meet in public places and let someone know where you're going. Avoid sharing personal information until you feel comfortable.
         </WarningCard>
 
         <View style={styles.formActionRow}>
           <AppButton
-            label="Save Draft"
+            label="Save draft"
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
@@ -3427,7 +3435,7 @@ function PostBuddySearchTab({
             onPress={() => void handleSaveDraft()}
           />
           <AppButton
-            label={isPublishing ? 'Posting...' : 'Post Buddy Search'}
+            label={isPublishing ? 'Posting...' : 'Post buddy search'}
             fullWidth
             style={{ flex: 1 }}
             loading={isPublishing}
@@ -3497,7 +3505,7 @@ function PostBuddySearchTab({
       >
         <Text style={styles.modalDialogTitle}>Pick a preferred area pin</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Tap the map to place a pin or use your current location.
+          Tap the map to place a pin, or use your current location.
         </Text>
         <AppButton
           label="Use Current Location"
@@ -3528,7 +3536,7 @@ function PostBuddySearchTab({
         <Text style={styles.mapPickerHelperText}>
           {preferredAreaPoint
             ? `Selected: ${preferredAreaPoint.label}`
-            : 'Tap anywhere on the map to place your preferred area pin.'}
+            : 'Tap anywhere on the map to place your preferred-area pin.'}
         </Text>
       </AppModal>
     </>
@@ -3685,12 +3693,12 @@ function PostActivityTab({
         authUserId,
       );
       if (!result.ok) {
-        showAppNotice('Could not save draft', result.message);
+        showAppNotice("Couldn't save draft", result.message);
         return;
       }
       showAppNotice(
         'Draft saved',
-        `${title.trim() || 'Your activity'} is stored in your account.`,
+        `${title.trim() || 'Your activity'} was saved as a draft.`,
       );
       return;
     }
@@ -3708,8 +3716,8 @@ function PostActivityTab({
       !activityType
     ) {
       showAppNotice(
-        'Complete the activity details',
-        'Fill in the required title, type, description, date, time, and location first.',
+        'Complete required fields',
+        'Fill in the title, type, description, date, time, and location.',
       );
       return;
     }
@@ -3730,7 +3738,7 @@ function PostActivityTab({
           authUserId,
         );
         if (!result.ok) {
-          showAppNotice('Could not publish activity', result.message);
+          showAppNotice("Couldn't publish activity", result.message);
           return;
         }
         nextId = result.id;
@@ -3769,24 +3777,24 @@ function PostActivityTab({
       <View style={styles.formScreen}>
       <InfoBanner
         icon={<Calendar size={18} color={colors.white} />}
-        title="Create a Group Activity"
-        description="Organize playdates, group walks, cafe meetups, or any pet-friendly gathering!"
+        title="Create a group activity"
+        description="Organize playdates, group walks, cafe meetups, or any pet-friendly gathering."
         color={colors.primary}
         backgroundColor="#E8EEFF"
       />
 
       <Card style={styles.formCard}>
-        <Text style={styles.formTitle}>Activity Details</Text>
+        <Text style={styles.formTitle}>Activity details</Text>
 
         <InputField
-          label="Activity Title *"
+          label="Activity title *"
           value={title}
           onChangeText={setTitle}
-          placeholder="e.g., Group Dog Playdate at a local park"
+          placeholder="Example: Group dog playdate at a local park"
         />
 
         <SelectField
-          label="Activity Type *"
+          label="Activity type *"
           placeholder="Select activity type"
           value={activityType}
           onChange={setActivityType}
@@ -3805,7 +3813,7 @@ function PostActivityTab({
           label="Description *"
           value={description}
           onChangeText={setDescription}
-          placeholder="Describe your activity..."
+          placeholder="Describe your activity"
           multiline
           numberOfLines={4}
         />
@@ -3835,7 +3843,7 @@ function PostActivityTab({
           label="Location *"
           value={location}
           onChangeText={handleLocationChange}
-          placeholder="Enter address or place name"
+          placeholder="Enter an address or place name"
           icon={<MapPin size={16} color={colors.textSoft} />}
         />
 
@@ -3845,12 +3853,12 @@ function PostActivityTab({
             {meetingPoint?.label || 'Tap to set meetup pin on the map'}
           </Text>
           <Text style={styles.mapPreviewSubtext}>
-            {meetingPoint ? 'Pinned for this event' : 'You can also keep using the location field only'}
+            {meetingPoint ? 'Pinned for this event' : 'You can also use the location field only'}
           </Text>
         </Pressable>
 
         <InputField
-          label="Max Participants"
+          label="Max participants"
           value={maxParticipants}
           onChangeText={setMaxParticipants}
           placeholder="Leave empty for unlimited"
@@ -3859,7 +3867,7 @@ function PostActivityTab({
         />
 
         <SelectField
-          label="Pet Requirements"
+          label="Pet requirements"
           placeholder="Any pets welcome"
           value={requirements}
           onChange={setRequirements}
@@ -3874,26 +3882,26 @@ function PostActivityTab({
         />
 
         <UploadPlaceholder
-          label="Add Photo (Optional)"
+          label="Add photo (optional)"
           description="Add a cover photo"
           previewUri={selectedPhoto}
           onPress={() => setShowPhotoPicker(true)}
         />
 
         <ToggleRow
-          title="Public Activity"
-          description={isPublic ? 'Anyone can see and join this activity' : 'Only invited people can see this activity'}
+          title="Public activity"
+          description={isPublic ? 'Anyone can see and join this activity.' : 'Only invited people can see this activity.'}
           value={isPublic}
           onValueChange={setIsPublic}
         />
 
         <WarningCard>
-          Please ensure your activity follows community guidelines and local regulations regarding pets in public spaces.
+          Make sure your activity follows community guidelines and local pet regulations.
         </WarningCard>
 
         <View style={styles.formActionRow}>
           <AppButton
-            label="Save Draft"
+            label="Save draft"
             variant="outline"
             fullWidth
             style={{ flex: 1 }}
@@ -3901,7 +3909,7 @@ function PostActivityTab({
             onPress={() => void handleSaveDraft()}
           />
           <AppButton
-            label={isPublishing ? 'Publishing...' : 'Publish Activity'}
+            label={isPublishing ? 'Publishing...' : 'Publish activity'}
             fullWidth
             style={{ flex: 1 }}
             loading={isPublishing}
@@ -3971,7 +3979,7 @@ function PostActivityTab({
       >
         <Text style={styles.modalDialogTitle}>Pick a meetup pin</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Tap the map to place a pin or use your current location.
+          Tap the map to place a pin, or use your current location.
         </Text>
         <AppButton
           label="Use Current Location"
@@ -4501,7 +4509,7 @@ export function PetFriendlyMap({
       setSelectedMarker((current) =>
         current?.id === nextMarker.id ? null : current,
       );
-      showAppNotice('Could not add location', result.message);
+      showAppNotice("Couldn't add location", result.message);
       return;
     }
     showAppNotice(
@@ -4532,8 +4540,8 @@ export function PetFriendlyMap({
   const handleDeleteLocation = async (marker: MapMarker) => {
     if (!canDeleteMapMarker(marker)) {
       showAppNotice(
-        'Cannot remove this place',
-        'You can only remove pet-friendly pins you added yourself.',
+        "Can't remove this place",
+        'You can only remove places you added yourself.',
       );
       return;
     }
@@ -4550,7 +4558,7 @@ export function PetFriendlyMap({
     if (!result.ok) {
       setMarkerItems(previousMarkers);
       setSelectedMarker(previousSelected);
-      showAppNotice('Could not delete location', result.message);
+      showAppNotice("Couldn't delete location", result.message);
       return;
     }
 
@@ -4565,9 +4573,10 @@ export function PetFriendlyMap({
           title="Pet Places"
           right={
             <AppButton
+              variant="header"
               label="Add"
               size="sm"
-              icon={<Plus size={16} color={colors.white} />}
+              icon={<Plus size={16} color={colors.text} />}
               onPress={() => setShowAddDialog(true)}
             />
           }
@@ -4576,7 +4585,7 @@ export function PetFriendlyMap({
               <InputField
                 value={searchTerm}
                 onChangeText={setSearchTerm}
-                placeholder="Search pet-friendly places..."
+                placeholder="Search pet-friendly places"
                 icon={<Search size={16} color={colors.textSoft} />}
               />
 
@@ -4611,7 +4620,7 @@ export function PetFriendlyMap({
 
         <View style={styles.locationsSection}>
           <View style={styles.locationTitleRow}>
-            <Text style={styles.formSectionTitle}>Nearby Locations</Text>
+            <Text style={styles.formSectionTitle}>Nearby locations</Text>
             <Badge label={`${filteredMarkers.length} places`} variant="secondary" />
           </View>
 
@@ -4662,7 +4671,7 @@ export function PetFriendlyMap({
                       ) : null}
 
                       {marker.type === 'warning' ? (
-                        <Badge label="⚠️ Caution Required" variant="danger" style={{ marginTop: spacing.sm }} />
+                        <Badge label="Caution required" variant="danger" style={{ marginTop: spacing.sm }} />
                       ) : null}
                         </View>
                       </View>
@@ -4684,7 +4693,7 @@ export function PetFriendlyMap({
               <MapPin size={24} color={colors.primary} />
               <Text style={styles.emptyStateTitle}>No places pinned yet</Text>
               <Text style={styles.emptyStateBody}>
-                Add the first pet-friendly location to start building the community map.
+                Add the first pet-friendly place to start building the community map.
               </Text>
             </View>
           )}
@@ -4698,7 +4707,7 @@ export function PetFriendlyMap({
         scrollable
       >
         <View style={styles.modalDialogHeader}>
-          <Text style={styles.modalDialogTitle}>Add Pet-Friendly Location</Text>
+          <Text style={styles.modalDialogTitle}>Add pet-friendly location</Text>
           <AppButton
             variant="ghost"
             size="icon"
@@ -4707,7 +4716,7 @@ export function PetFriendlyMap({
           />
         </View>
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
-          <InputField label="Place Name" value={placeName} onChangeText={setPlaceName} placeholder="Bark & Brew Cafe" />
+          <InputField label="Place name" value={placeName} onChangeText={setPlaceName} placeholder="Bark & Brew Cafe" />
           <SelectField
             label="Type"
             placeholder="Select type"
@@ -4722,7 +4731,7 @@ export function PetFriendlyMap({
             ]}
           />
           <InputField
-            label="Address/Location"
+            label="Address or location"
             value={address}
             onChangeText={handleAddressChange}
             placeholder="123 Main St, City, Country"
@@ -4732,12 +4741,12 @@ export function PetFriendlyMap({
             label="Description"
             value={description}
             onChangeText={setDescription}
-            placeholder="Describe the location and pet amenities..."
+            placeholder="Describe the location and pet amenities"
             multiline
             numberOfLines={3}
           />
           <InputField
-            label="Facilities (comma separated)"
+            label="Facilities (comma-separated)"
             value={facilities}
             onChangeText={setFacilities}
             placeholder="Water bowls, Outdoor seating, Treats"
@@ -4751,10 +4760,10 @@ export function PetFriendlyMap({
               {draftCoordinates ? draftCoordinates.label : 'Tap to set location on map'}
             </Text>
             <Text style={styles.mapPreviewSubtext}>
-              {draftCoordinates ? 'Pinned for this new place' : 'You can also keep using the address field only'}
+              {draftCoordinates ? 'Pinned for this new place' : 'You can also use the address field only'}
             </Text>
           </Pressable>
-          <AppButton label="Add Location" fullWidth onPress={handleAddLocation} />
+          <AppButton label="Add location" fullWidth onPress={handleAddLocation} />
         </View>
       </AppModal>
 
@@ -4801,7 +4810,7 @@ export function PetFriendlyMap({
 
             <View style={styles.formActionRow}>
               <AppButton
-                label="Get Directions"
+                label="Get directions"
                 fullWidth
                 style={{ flex: 1 }}
                 onPress={() =>
@@ -4837,7 +4846,7 @@ export function PetFriendlyMap({
       >
         <Text style={styles.modalDialogTitle}>Set the map pin</Text>
         <Text style={styles.modalDialogSubtitle}>
-          Tap the map to drop a pin or use your current location.
+          Tap the map to drop a pin, or use your current location.
         </Text>
         <AppButton
           label="Use Current Location"
@@ -4936,6 +4945,7 @@ function ActivityCard({
   joined,
   isOwnActivity,
   resolvedUserLocation,
+  compactMode = false,
   onJoin,
   onViewDetails,
 }: {
@@ -4943,6 +4953,7 @@ function ActivityCard({
   joined: boolean;
   isOwnActivity: boolean;
   resolvedUserLocation?: Coordinate | null;
+  compactMode?: boolean;
   onJoin: () => void;
   onViewDetails: () => void;
 }) {
@@ -5026,19 +5037,25 @@ function ActivityCard({
 
         <View style={styles.findActionRow}>
           <AppButton
-            label={isOwnActivity ? 'Your Activity' : joined ? 'Joined' : 'Join Activity'}
+            label={isOwnActivity ? 'Your activity' : joined ? 'Joined' : 'Join activity'}
             icon={<CheckCircle size={16} color={colors.white} />}
             variant={joined ? 'secondary' : 'primary'}
             fullWidth
-            style={{ flex: 1 }}
+            style={[
+              styles.findActionButton,
+              compactMode && styles.findActionButtonCompact,
+            ]}
             disabled={isOwnActivity}
             onPress={onJoin}
           />
           <AppButton
-            label="View Details"
+            label="View details"
             variant="outline"
             fullWidth
-            style={{ flex: 1 }}
+            style={[
+              styles.findActionButton,
+              compactMode && styles.findActionButtonCompact,
+            ]}
             onPress={onViewDetails}
           />
         </View>
@@ -5198,6 +5215,9 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     padding: 1,
   },
+  imageGridTileCompact: {
+    width: '50%',
+  },
   imageGridImage: {
     width: '100%',
     height: '100%',
@@ -5274,9 +5294,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
+  findButtonRowCompact: {
+    flexWrap: 'wrap',
+  },
   findTabButton: {
     flex: 1,
     borderColor: colors.gray900,
+  },
+  findTabButtonCompact: {
+    minWidth: 0,
   },
   findTabButtonActive: {
     borderColor: colors.primary,
@@ -5284,6 +5310,11 @@ const styles = StyleSheet.create({
   },
   findPostButton: {
     flex: 1,
+  },
+  findPostButtonCompact: {
+    flexBasis: '100%',
+    flexGrow: 0,
+    flexShrink: 0,
   },
   chatLayout: {
     gap: spacing.md,
@@ -5447,8 +5478,11 @@ const styles = StyleSheet.create({
   },
   chatConversationTopBarTitle: {
     flex: 1,
-    ...typography.bodyStrong,
+    fontFamily: typography.h3.fontFamily,
     fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    letterSpacing: -0.1,
     color: colors.text,
     textAlign: 'center',
   },
@@ -5606,6 +5640,15 @@ const styles = StyleSheet.create({
   findActionRow: {
     flexDirection: 'row',
     gap: spacing.sm,
+    flexWrap: 'wrap',
+  },
+  findActionButton: {
+    flex: 1,
+  },
+  findActionButtonCompact: {
+    flexBasis: '100%',
+    flexGrow: 0,
+    flexShrink: 0,
   },
   formScreen: {
     padding: spacing.lg,

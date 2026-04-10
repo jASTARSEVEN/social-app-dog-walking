@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Animated,
+  FlatList,
   Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -46,7 +47,7 @@ import {
   loadWalkHistory,
 } from '../localPersistence';
 import { Post, PostCommentItem } from '../types';
-import { colors, layout, radius, shadows, spacing, typography } from '../theme';
+import { colors, layout, platform, radius, shadows, spacing, typography } from '../theme';
 import {
   AppButton,
   AppModal,
@@ -57,7 +58,6 @@ import {
   InfoBanner,
   InputField,
   LoadingStateCard,
-  ScreenScrollView,
   AppHeader,
 } from '../ui';
 
@@ -78,7 +78,6 @@ async function pickImageFromDevice() {
     allowsEditing: true,
     aspect: [1, 1],
     quality: 0.7,
-    base64: true,
   });
 
   if (result.canceled || !result.assets?.length) {
@@ -86,19 +85,10 @@ async function pickImageFromDevice() {
   }
 
   const asset = result.assets[0];
-  const mimeType =
-    asset.mimeType && asset.mimeType.startsWith('image/')
-      ? asset.mimeType
-      : 'image/jpeg';
-
-  if (asset.base64?.trim()) {
-    return `data:${mimeType};base64,${asset.base64}`;
-  }
-
   const localUri = asset.uri?.trim();
   if (!localUri) {
     showAppNotice(
-      'Could not use image',
+      "Couldn't use image",
       'The selected image did not include a usable file path.',
     );
     return null;
@@ -182,8 +172,8 @@ export function HomeFeed({
     [posts, blockedSet],
   );
   const emptyFeedMessage = posts.length
-    ? 'There are no visible posts right now. Check back soon for new pet moments.'
-    : 'Share your first pet moment to start building a real Pawchio feed.';
+    ? 'No visible posts right now. Check back soon for fresh pet moments.'
+    : 'Share your first pet moment to start your Pawchio feed.';
   const inlineWalkingOpacity = collapseProgress.interpolate({
     inputRange: [0, 0.25, 0.8, 1],
     outputRange: [1, 1, 0, 0],
@@ -205,105 +195,145 @@ export function HomeFeed({
     extrapolate: 'clamp',
   });
 
+  type FeedRow =
+    | { kind: 'walking' }
+    | { kind: 'loading' }
+    | { kind: 'empty' }
+    | { kind: 'post'; post: Post };
+
+  const feedRows = useMemo<FeedRow[]>(() => {
+    if (isLoading) {
+      return [{ kind: 'walking' }, { kind: 'loading' }];
+    }
+
+    if (visiblePosts.length) {
+      return [
+        { kind: 'walking' },
+        ...visiblePosts.map((post) => ({ kind: 'post' as const, post })),
+      ];
+    }
+
+    return [{ kind: 'walking' }, { kind: 'empty' }];
+  }, [isLoading, visiblePosts]);
+
   return (
     <View style={styles.feedRoot}>
-      <ScreenScrollView
-        backgroundColor={colors.surface}
+      <FlatList
+        data={feedRows}
+        keyExtractor={(item) => (item.kind === 'post' ? item.post.id : item.kind)}
+        renderItem={({ item }) => {
+          switch (item.kind) {
+            case 'walking':
+              return (
+                <Animated.View
+                  style={[
+                    styles.walkingSection,
+                    {
+                      opacity: inlineWalkingOpacity,
+                      transform: [{ translateY: inlineWalkingTranslateY }],
+                    },
+                  ]}
+                >
+                  <CompactWalkingBar
+                    todayDistance={walkStatsKm.todayDistanceKm}
+                    lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
+                    weeklyProgress={walkStatsKm.weeklyProgressKm}
+                    weeklyGoal={25}
+                    recentBadges={['🏃', '⚡', '🔥']}
+                    collapseProgress={collapseProgress}
+                    onPress={onExpandWalking}
+                  />
+                </Animated.View>
+              );
+            case 'loading':
+              return (
+                <LoadingStateCard
+                  title="Loading feed"
+                  message="Fetching the latest posts."
+                  style={styles.loadingFeedCard}
+                />
+              );
+            case 'empty':
+              return (
+                <Card style={styles.emptyFeedCard}>
+                  <View style={styles.emptyFeedIcon}>
+                    <Dog size={26} color={colors.primary} />
+                  </View>
+                  <Text style={styles.emptyFeedTitle}>Your feed is ready for new posts</Text>
+                  <Text style={styles.emptyFeedSubtitle}>{emptyFeedMessage}</Text>
+                  <InfoBanner
+                    icon={<Footprints size={18} color={colors.primary} />}
+                    title="Pro tip"
+                    description="Track a walk or publish a post to start filling your home feed."
+                  />
+                </Card>
+              );
+            case 'post': {
+              const post = item.post;
+              return (
+                <PostCard
+                  post={post}
+                  viewerAuthUserId={viewerAuthUserId}
+                  viewerUsername={viewerUsername}
+                  onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
+                  onDeletePost={onDeletePost}
+                  onBookmarkChange={onBookmarkChange}
+                  onReportPostAuthor={(username) => {
+                    setBlockedUsernames((current) =>
+                      Array.from(new Set([...current, username])),
+                    );
+                  }}
+                />
+              );
+            }
+          }
+        }}
+        ListHeaderComponent={
+          <View
+            style={styles.headerSticky}
+            onLayout={(event) => {
+              const nextHeight = event.nativeEvent.layout.height;
+              if (nextHeight !== headerHeight) {
+                setHeaderHeight(nextHeight);
+              }
+            }}
+          >
+            <AppHeader
+              brandLogo
+              title="Pawchio"
+              right={
+                <View style={styles.homeHeaderActions}>
+                  <AppButton
+                    variant="header"
+                    size="icon"
+                    icon={<Search size={20} color={colors.text} />}
+                    onPress={onOpenSearch}
+                  />
+                  <AppButton
+                    variant="header"
+                    size="icon"
+                    icon={<Bell size={20} color={colors.text} />}
+                    onPress={onOpenNotifications}
+                  />
+                </View>
+              }
+            />
+          </View>
+        }
         stickyHeaderIndices={[0]}
         onScroll={handleScroll}
-        contentContainerStyle={{ paddingTop: 0 }}
-      >
-        <View
-          style={styles.headerSticky}
-          onLayout={(event) => {
-            const nextHeight = event.nativeEvent.layout.height;
-            if (nextHeight !== headerHeight) {
-              setHeaderHeight(nextHeight);
-            }
-          }}
-        >
-          <AppHeader
-            brandLogo
-            title="Pawchio"
-            right={
-              <View style={styles.homeHeaderActions}>
-                <AppButton
-                  variant="ghost"
-                  size="icon"
-                  icon={<Search size={20} color={colors.text} />}
-                  onPress={onOpenSearch}
-                />
-                <AppButton
-                  variant="ghost"
-                  size="icon"
-                  icon={<Bell size={20} color={colors.text} />}
-                  onPress={onOpenNotifications}
-                />
-              </View>
-            }
-          />
-        </View>
-
-        <Animated.View
-          style={[
-            styles.walkingSection,
-            {
-              opacity: inlineWalkingOpacity,
-              transform: [{ translateY: inlineWalkingTranslateY }],
-            },
-          ]}
-        >
-          <CompactWalkingBar
-            todayDistance={walkStatsKm.todayDistanceKm}
-            lifetimeDistance={walkStatsKm.lifetimeDistanceKm}
-            weeklyProgress={walkStatsKm.weeklyProgressKm}
-            weeklyGoal={25}
-            recentBadges={['🏃', '⚡', '🔥']}
-            collapseProgress={collapseProgress}
-            onPress={onExpandWalking}
-          />
-        </Animated.View>
-
-        <View style={styles.feedList}>
-          {isLoading ? (
-            <LoadingStateCard
-              title="Loading feed"
-              message="Fetching the latest posts from Supabase."
-              style={styles.loadingFeedCard}
-            />
-          ) : visiblePosts.length ? (
-            visiblePosts.map((post) => (
-              <PostCard
-                key={post.id}
-                post={post}
-                viewerAuthUserId={viewerAuthUserId}
-                viewerUsername={viewerUsername}
-                onAvatarPress={() => onAvatarPress(post.username, post.userAvatar)}
-                onDeletePost={onDeletePost}
-                onBookmarkChange={onBookmarkChange}
-                onReportPostAuthor={(username) => {
-                  setBlockedUsernames((current) =>
-                    Array.from(new Set([...current, username])),
-                  );
-                }}
-              />
-            ))
-          ) : (
-            <Card style={styles.emptyFeedCard}>
-              <View style={styles.emptyFeedIcon}>
-                <Dog size={26} color={colors.primary} />
-              </View>
-              <Text style={styles.emptyFeedTitle}>Your feed is ready for real posts</Text>
-              <Text style={styles.emptyFeedSubtitle}>{emptyFeedMessage}</Text>
-              <InfoBanner
-                icon={<Footprints size={18} color={colors.primary} />}
-                title="Tip"
-                description="Track a walk or create a post to start filling the home feed with live activity."
-              />
-            </Card>
-          )}
-        </View>
-      </ScreenScrollView>
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+        style={{
+          flex: 1,
+          backgroundColor: platform.isWeb ? colors.surface : colors.backgroundAlt,
+        }}
+        contentContainerStyle={{
+          paddingBottom: layout.contentBottomInset + spacing.lg,
+        }}
+      />
 
       <View
         pointerEvents="box-none"
@@ -421,7 +451,7 @@ function PostCard({
 
   const handleLike = () => {
     if (isOwnPost) {
-      showAppNotice('Cannot like own post', 'You cannot like your own post.');
+      showAppNotice('Action unavailable', "You can't like your own post.");
       return;
     }
 
@@ -443,14 +473,14 @@ function PostCard({
       if (!result.ok) {
         setLiked(previousLiked);
         setLikeCount(previousCount);
-        showAppNotice('Could not update like', result.message);
+        showAppNotice("Couldn't update like", result.message);
       }
     })();
   };
 
   const handleBookmark = () => {
     if (isOwnPost) {
-      showAppNotice('Cannot save own post', 'You can bookmark other posts, but not your own.');
+      showAppNotice('Action unavailable', "You can't save your own post.");
       return;
     }
 
@@ -465,20 +495,20 @@ function PostCard({
       if (!result.ok) {
         setBookmarked(previous);
         onBookmarkChange?.(post.id, previous);
-        showAppNotice('Could not update bookmark', result.message);
+        showAppNotice("Couldn't update bookmark", result.message);
       }
     })();
   };
 
   const handleCommentSubmit = () => {
     if (isOwnPost) {
-      showAppNotice('Cannot comment on own post', 'Your own post is read-only.');
+      showAppNotice('Action unavailable', 'Comments are disabled on your own post.');
       return;
     }
 
     const nextComment = commentText.trim();
     if (!nextComment) {
-      showAppNotice('Add a comment', 'Write something before posting your reply.');
+      showAppNotice('Add a comment', 'Write a message before posting your comment.');
       return;
     }
 
@@ -508,7 +538,7 @@ function PostCard({
         setCommentEntries(prevEntries);
         setCommentCount(prevCount);
         setCommentText(prevText);
-        showAppNotice('Could not post comment', result.message);
+        showAppNotice("Couldn't post comment", result.message);
       }
     })();
   };
@@ -523,7 +553,7 @@ function PostCard({
     void (async () => {
       const result = await fetchPostCommentsFromSupabase(post.id, viewerAuthUserId);
       if (!result.ok) {
-        showAppNotice('Could not load comments', result.message);
+        showAppNotice("Couldn't load comments", result.message);
         setIsCommentsLoading(false);
         return;
       }
@@ -589,7 +619,7 @@ function PostCard({
         ) : (
           <View style={[styles.postImage, styles.postImagePlaceholder]}>
             <Dog size={28} color={colors.textSoft} />
-            <Text style={styles.postImagePlaceholderText}>No photo attached</Text>
+            <Text style={styles.postImagePlaceholderText}>No photo available</Text>
           </View>
         )}
 
@@ -668,7 +698,7 @@ function PostCard({
         <Text style={styles.dialogTitle}>Comments</Text>
         <Text style={styles.dialogSubtitle}>
           {isOwnPost
-            ? 'Comments on your own post are read-only.'
+            ? 'Comments are disabled on your own post.'
             : viewerHasCommented
               ? 'You already commented on this post.'
               : `Reply to ${post.username}'s moment with ${post.petName}.`}
@@ -683,7 +713,7 @@ function PostCard({
                 {comment.authorUserId &&
                 viewerAuthUserId &&
                 comment.authorUserId === viewerAuthUserId
-                  ? 'you'
+                  ? 'You'
                   : comment.author}
               </Text>
               <Text style={styles.commentBody}>{comment.body}</Text>
@@ -698,7 +728,7 @@ function PostCard({
               value={commentText}
               onChangeText={setCommentText}
               placeholder={
-                viewerHasCommented ? 'One comment per post' : 'Add a comment...'
+                viewerHasCommented ? 'You already commented on this post.' : 'Add a comment...'
               }
               multiline
               numberOfLines={3}
@@ -713,7 +743,7 @@ function PostCard({
                 onPress={() => setShowComments(false)}
               />
               <AppButton
-                label="Post Comment"
+                label="Post comment"
                 fullWidth
                 style={{ flex: 1 }}
                 disabled={!commentText.trim()}
@@ -736,7 +766,7 @@ function PostCard({
           <View style={styles.dialogStack}>
             <Text style={styles.dialogTitle}>Delete this post?</Text>
             <Text style={styles.dialogSubtitle}>
-              This will remove the post from your feed and profile. You can't undo this.
+              This will remove the post from your feed and profile. This action cannot be undone.
             </Text>
             <View style={styles.dialogButtonRow}>
               <AppButton
@@ -747,7 +777,7 @@ function PostCard({
                 onPress={() => setShowDeleteConfirm(false)}
               />
               <AppButton
-                label={isDeletingPost ? 'Deleting…' : 'Delete Post'}
+                label={isDeletingPost ? 'Deleting...' : 'Delete post'}
                 variant="danger"
                 fullWidth
                 style={{ flex: 1 }}
@@ -765,7 +795,7 @@ function PostCard({
             </Text>
             <View style={styles.dialogStack}>
               <AppButton
-                label="Copy Caption"
+                label="Copy caption"
                 variant="outline"
                 fullWidth
                 onPress={async () => {
@@ -774,7 +804,7 @@ function PostCard({
                 }}
               />
               <AppButton
-                label="Share Post"
+                label="Share post"
                 fullWidth
                 onPress={async () => {
                   await handleSharePost();
@@ -783,7 +813,7 @@ function PostCard({
               />
               {isOwnPost && onDeletePost ? (
                 <AppButton
-                  label="Delete Post"
+                  label="Delete post"
                   variant="danger"
                   fullWidth
                   icon={<Trash2 size={16} color={colors.white} />}
@@ -792,7 +822,7 @@ function PostCard({
               ) : null}
               {!isOwnPost ? (
                 <AppButton
-                  label="Report Post"
+                  label="Report post"
                   variant="danger"
                   fullWidth
                   onPress={() => {
@@ -800,8 +830,8 @@ function PostCard({
                       await blockUsername(post.username);
                       onReportPostAuthor?.(post.username);
                       showAppNotice(
-                        'Report received',
-                        `We flagged ${post.username}'s post for review and hid their content.`,
+                        'Report submitted',
+                        `${post.username}'s post has been flagged for review and hidden from your feed.`,
                       );
                     })();
                     setShowOptions(false);
@@ -1170,7 +1200,7 @@ export function CreatePostModal({
     if (!nextCaption && !selectedImage) {
       showAppNotice(
         'Nothing to post yet',
-        'Add a caption or choose a photo before sharing.',
+        'Add a caption or select a photo before sharing.',
       );
       return;
     }
@@ -1203,7 +1233,7 @@ export function CreatePostModal({
             onPress={handleDismiss}
           />
         }
-        title="New Post"
+        title="New post"
         right={
           <AppButton
             label="Share"
@@ -1243,12 +1273,12 @@ export function CreatePostModal({
             </View>
           )}
           <Text style={styles.mediaPlaceholderTitle}>
-            {selectedImage ? 'Photo ready to post' : 'Add photos or videos'}
+            {selectedImage ? 'Photo ready to post' : 'Add a photo or video'}
           </Text>
           <Text style={styles.mediaPlaceholderDescription}>
             {selectedImage
               ? 'You can swap the image any time before posting.'
-              : 'Keep the same playful photo-first feel from your current app.'}
+              : 'Keep your post visual and expressive with a photo or short video.'}
           </Text>
           <AppButton
             label={selectedImage ? 'Change selected photo' : 'Select from gallery'}
@@ -1267,7 +1297,7 @@ export function CreatePostModal({
       >
       <Text style={styles.dialogTitle}>Choose a photo</Text>
       <Text style={styles.dialogSubtitle}>
-        Pick one of your current Pawchio visuals for this post.
+        Pick a photo from your Pawchio gallery or upload a new one.
       </Text>
       <AppButton
         label="Upload from device"
@@ -1473,7 +1503,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   walkingMetricValue: {
+    fontFamily: typography.title.fontFamily,
     fontWeight: '700',
+    letterSpacing: -0.12,
     color: colors.white,
   },
   walkingMetricLabel: {
@@ -1761,6 +1793,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
+    marginTop: spacing.md,
   },
   emptyGalleryState: {
     width: '100%',

@@ -11,6 +11,7 @@ import {
 import {
   fetchUserProfileByUsername,
   publicUserRowToProfile,
+  USERS_PROFILE_COLUMNS,
   type PublicUserRow,
 } from './lib/authProfile';
 import {
@@ -18,7 +19,8 @@ import {
   fetchPostsFromSupabase,
   insertPostToSupabase,
 } from './lib/posts';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { uploadPostImageToSupabase } from './lib/supabaseStorage';
+import { isSupabaseConfigured, signOutSupabaseLocally, supabase } from './lib/supabase';
 import {
   loadNotifications,
   loadReadChatNotificationIds,
@@ -27,6 +29,7 @@ import {
   subscribeNotificationChanges,
 } from './localPersistence';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
+import { normalizeUsername } from './username';
 import { colors } from './theme';
 import { AppRoot } from './ui';
 import {
@@ -55,11 +58,8 @@ import { EnhancedWalkingTracker } from './sections/walking';
 type EntryStage = 'splash' | 'login' | 'signup' | 'app';
 const HAS_SEEN_LAUNCH_SPLASH_KEY = 'pawchio_has_seen_launch_splash';
 const AUTH_SESSION_KEY = 'pawchio_auth_session';
+const AUTH_REMEMBER_ME_KEY = 'pawchio_auth_remember_me';
 const LAUNCH_SPLASH_DURATION_MS = 1800;
-
-function normalizeUsername(username: string) {
-  return username.trim().toLowerCase();
-}
 
 interface StoredAuthSession {
   profile: UserProfile;
@@ -120,11 +120,13 @@ export default function PawchioApp() {
 
     const prepareEntry = async () => {
       try {
-        const [hasSeenLaunchSplash, storedSession] = await Promise.all([
+        const [hasSeenLaunchSplash, storedSession, rememberMeSetting] = await Promise.all([
           AsyncStorage.getItem(HAS_SEEN_LAUNCH_SPLASH_KEY),
           AsyncStorage.getItem(AUTH_SESSION_KEY),
+          AsyncStorage.getItem(AUTH_REMEMBER_ME_KEY),
         ]);
 
+        const shouldRestoreSupabaseSession = rememberMeSetting !== 'false';
         let restoredSession: StoredAuthSession | null = null;
         if (storedSession) {
           try {
@@ -140,6 +142,41 @@ export default function PawchioApp() {
         let nextPersist = false;
 
         if (isSupabaseConfigured) {
+          if (!shouldRestoreSupabaseSession) {
+            try {
+              await signOutSupabaseLocally();
+            } catch {
+              // Best-effort: still continue into the signed-out entry flow.
+            }
+          }
+
+          if (!shouldRestoreSupabaseSession) {
+            setPersistAuthSession(false);
+            setEntryStage('splash');
+            if (hasSeenLaunchSplash === 'true') {
+              setShowLaunchSplash(false);
+              setIsPreparingEntry(false);
+              return;
+            }
+
+            setShowLaunchSplash(true);
+            setIsPreparingEntry(false);
+
+            splashTimeout = setTimeout(async () => {
+              try {
+                await AsyncStorage.setItem(HAS_SEEN_LAUNCH_SPLASH_KEY, 'true');
+              } catch {
+                // Ignore.
+              }
+
+              if (isMounted) {
+                setShowLaunchSplash(false);
+              }
+            }, LAUNCH_SPLASH_DURATION_MS);
+
+            return;
+          }
+
           const {
             data: { session },
           } = await supabase.auth.getSession();
@@ -149,7 +186,7 @@ export default function PawchioApp() {
           if (session?.user) {
             const { data: row, error: profileError } = await supabase
               .from('users')
-              .select('*')
+              .select(USERS_PROFILE_COLUMNS)
               .eq('id', session.user.id)
               .maybeSingle();
 
@@ -162,6 +199,7 @@ export default function PawchioApp() {
               nextPersist = true;
               nextStage = 'app';
               try {
+                await AsyncStorage.setItem(AUTH_REMEMBER_ME_KEY, 'true');
                 await AsyncStorage.setItem(
                   AUTH_SESSION_KEY,
                   JSON.stringify({ profile } satisfies StoredAuthSession),
@@ -493,7 +531,7 @@ export default function PawchioApp() {
     caption: string;
     image?: string;
   }): Promise<boolean> => {
-    const resolvedImage =
+    let resolvedImage =
       image ?? userProfile.pets[0]?.image ?? userProfile.avatar;
     const petName = userProfile.pets[0]?.name || 'Buddy';
 
@@ -502,6 +540,17 @@ export default function PawchioApp() {
 
     if (isSupabaseConfigured && supabaseAuthUserId) {
       newPostAuthorUserId = supabaseAuthUserId;
+      if (resolvedImage) {
+        const uploadResult = await uploadPostImageToSupabase(
+          resolvedImage,
+          supabaseAuthUserId,
+        );
+        if (!uploadResult.ok) {
+          showAppNotice('Could not upload photo', uploadResult.message);
+          return false;
+        }
+        resolvedImage = uploadResult.publicUrl;
+      }
       const result = await insertPostToSupabase(
         {
           caption,
@@ -575,6 +624,14 @@ export default function PawchioApp() {
     }
   };
 
+  const saveRememberMeSetting = async (rememberMe: boolean) => {
+    try {
+      await AsyncStorage.setItem(AUTH_REMEMBER_ME_KEY, rememberMe ? 'true' : 'false');
+    } catch {
+      // Best-effort; do not block login/logout flows.
+    }
+  };
+
   const saveStoredSession = async (profile: UserProfile) => {
     try {
       await AsyncStorage.setItem(
@@ -588,6 +645,8 @@ export default function PawchioApp() {
 
   const handleLogout = () => {
     void clearStoredSession();
+    void saveRememberMeSetting(false);
+    void signOutSupabaseLocally();
     setSupabaseAuthUserId(null);
     setPersistAuthSession(false);
     setEntryStage('login');
@@ -845,6 +904,7 @@ export default function PawchioApp() {
               setUserProfile(profile);
               setSupabaseAuthUserId(authUserId);
               setPersistAuthSession(rememberMe);
+              void saveRememberMeSetting(rememberMe);
               if (rememberMe) {
                 void saveStoredSession(profile);
               } else {
@@ -863,6 +923,7 @@ export default function PawchioApp() {
               setUserProfile(profile);
               setSupabaseAuthUserId(authUserId);
               setPersistAuthSession(true);
+              void saveRememberMeSetting(true);
               void saveStoredSession(profile);
               setEntryStage('app');
             }}

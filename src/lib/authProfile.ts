@@ -1,9 +1,10 @@
 import type { Education, Occupation, Pet, UserProfile } from '../types';
+import { normalizeUsername, validateUsername } from '../username';
 import { resolveSupabaseAuthUserId, supabase } from './supabase';
 
 export type PublicUserRow = {
   id: string;
-  email: string;
+  email?: string;
   full_name: string | null;
   username: string;
   bio: string;
@@ -15,6 +16,20 @@ export type PublicUserRow = {
   education?: Education | null;
   occupation?: Occupation | null;
 };
+
+export const USERS_PROFILE_COLUMNS = `
+  id,
+  full_name,
+  username,
+  bio,
+  avatar,
+  posts,
+  followers,
+  following,
+  pets,
+  education,
+  occupation
+`;
 
 export function publicUserRowToProfile(row: PublicUserRow): UserProfile {
   return {
@@ -33,15 +48,15 @@ export function publicUserRowToProfile(row: PublicUserRow): UserProfile {
 export async function fetchUserProfileByUsername(
   username: string,
 ): Promise<{ ok: true; profile: UserProfile } | { ok: false; message: string }> {
-  const trimmed = username.trim();
-  if (!trimmed) {
+  const normalized = normalizeUsername(username);
+  if (!normalized) {
     return { ok: false, message: 'Empty username.' };
   }
 
   const { data, error } = await supabase
     .from('users')
-    .select('*')
-    .eq('username', trimmed)
+    .select(USERS_PROFILE_COLUMNS)
+    .eq('username', normalized)
     .maybeSingle();
 
   if (error) {
@@ -67,15 +82,15 @@ export type UserTableStats = Pick<PublicUserRow, 'posts' | 'followers' | 'follow
 export async function fetchUserStatsByUsername(
   username: string,
 ): Promise<{ ok: true; stats: UserTableStats } | { ok: false; message: string }> {
-  const trimmed = username.trim();
-  if (!trimmed) {
+  const normalized = normalizeUsername(username);
+  if (!normalized) {
     return { ok: false, message: 'Empty username.' };
   }
 
   const { data, error } = await supabase
     .from('users')
     .select('posts, followers, following')
-    .eq('username', trimmed)
+    .eq('username', normalized)
     .maybeSingle();
 
   if (error) {
@@ -119,7 +134,7 @@ function normalizeOccupation(occ: Occupation | undefined): Occupation | null {
 /** Fields editable from the profile screen; excludes posts/followers/following counts. */
 export function userProfileToUsersTablePatch(profile: UserProfile) {
   return {
-    username: profile.username.trim(),
+    username: normalizeUsername(profile.username),
     bio: profile.bio.trim(),
     avatar: profile.avatar.trim(),
     pets: profile.pets,
@@ -145,20 +160,24 @@ export async function persistUserProfileToSupabase(
 
   const patch = userProfileToUsersTablePatch(profile);
 
-  if (!patch.username) {
-    return { ok: false, message: 'Username cannot be empty.' };
+  const usernameError = validateUsername(patch.username);
+  if (usernameError) {
+    return { ok: false, message: usernameError };
   }
 
   const { data: row, error } = await supabase
     .from('users')
     .update(patch)
     .eq('id', userId)
-    .select('*')
+    .select(USERS_PROFILE_COLUMNS)
     .single();
 
   if (error) {
     if (error.code === '23505') {
       return { ok: false, message: 'That username is already taken. Try another.' };
+    }
+    if (error.code === '23514') {
+      return { ok: false, message: 'That username is not allowed.' };
     }
     return { ok: false, message: error.message ?? 'Could not update your profile.' };
   }

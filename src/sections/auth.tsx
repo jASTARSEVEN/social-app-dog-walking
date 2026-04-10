@@ -9,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,15 +20,21 @@ import {
   Lock,
   Mail,
   MapPin,
+  Sparkles,
   User,
   Users,
 } from 'lucide-react-native';
 import { DEFAULT_AVATAR_URI } from '../defaults';
-import { publicUserRowToProfile, type PublicUserRow } from '../lib/authProfile';
+import {
+  publicUserRowToProfile,
+  USERS_PROFILE_COLUMNS,
+  type PublicUserRow,
+} from '../lib/authProfile';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { colors, gradients, radius, shadows, spacing, typography } from '../theme';
 import { UserProfile } from '../types';
-import { AppButton, Badge, Card, InputField, ToggleRow } from '../ui';
+import { normalizeUsername, sanitizeUsernameInput, validateUsername } from '../username';
+import { AppButton, Card, InputField, ToggleRow } from '../ui';
 import { loadWalkHistory } from '../localPersistence';
 
 const BRAND_LOGO_IMAGE = require('../assets/brand-logo.png');
@@ -49,7 +56,7 @@ export function LaunchSplashScreen() {
               style={styles.launchLogoImage}
             />
           </View>
-          <Text style={styles.launchSubtitle}>Loading buddies</Text>
+          <Text style={styles.launchSubtitle}>Getting Pawchio ready</Text>
           <ActivityIndicator
             style={styles.launchSpinner}
             size="small"
@@ -68,6 +75,9 @@ export function SplashScreen({
   onLogin: () => void;
   onSignup: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 360;
+  const isNarrow = width < 340;
   const [weeklyDistanceKm, setWeeklyDistanceKm] = useState<number>(0);
   const fallbackWeeklyDistanceKm = useState(() => {
     // Stable per day: feels random but does not flicker every render.
@@ -114,31 +124,67 @@ export function SplashScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.splashContent}
+      contentContainerStyle={[
+        styles.splashContent,
+        isCompact && styles.splashContentCompact,
+      ]}
       showsVerticalScrollIndicator={false}
     >
         <View style={styles.splashCanvas}>
-          <View style={styles.splashOrbTop} />
-          <View style={styles.splashOrbBottom} />
+          <View style={[styles.splashOrbTop, isCompact && styles.splashOrbTopCompact]} />
+          <View style={[styles.splashOrbBottom, isCompact && styles.splashOrbBottomCompact]} />
 
         <View style={styles.brandLockup}>
-          <View style={styles.brandBadge}>
+          <View style={[styles.brandBadge, isNarrow && styles.brandBadgeNarrow]}>
             <Image
               source={BRAND_LOGO_IMAGE}
               resizeMode="cover"
               style={styles.brandLogoImage}
             />
           </View>
-          <Text style={styles.splashTitle}>Every walk, post, and pet moment in one place.</Text>
-          <Text style={styles.splashSubtitle}>
-            Share your feed, track adventures, find nearby buddies, and discover pet-friendly places with the same warm, polished Pawchio vibe.
+          <Text
+            style={[
+              styles.splashTitle,
+              isCompact && styles.splashTitleCompact,
+              isNarrow && styles.splashTitleNarrow,
+            ]}
+          >
+            Every walk, post, and pet moment{'\n'}
+            in one{' '}
+            <Text style={styles.splashTitleAccent}>beautiful place.</Text>
           </Text>
+          <Text style={styles.splashSubtitle}>
+            Share moments, track adventures, connect with nearby buddies, and
+            discover pet-friendly places in one polished Pawchio experience.
+          </Text>
+          <View style={styles.splashPromisePill}>
+            <Sparkles size={14} color={colors.primary} />
+            <Text style={styles.splashPromiseText}>Built for calm, social pet days</Text>
+          </View>
         </View>
 
-        <View style={styles.featurePills}>
-          <Badge label="Track every walk" variant="outline" />
-          <Badge label="Find buddy meetups" variant="outline" />
-          <Badge label="Pet-friendly map" variant="outline" />
+        <View style={[styles.splashFeatureGrid, isCompact && styles.splashFeatureGridCompact]}>
+          <SplashFeatureTile
+            compact={isCompact}
+            tone="primary"
+            icon={<Footprints size={17} color={colors.primary} />}
+            title="Track walks"
+            subtitle={`${displayedWeeklyDistanceKm.toFixed(1)} km this week`}
+          />
+          <SplashFeatureTile
+            compact={isCompact}
+            tone="warm"
+            icon={<Users size={17} color={colors.accentWarm} />}
+            title="Buddy matching"
+            subtitle="Live nearby matches"
+          />
+          <SplashFeatureTile
+            compact={isCompact}
+            tone="amber"
+            icon={<MapPin size={17} color={colors.accentAmber} />}
+            title="Pet-friendly map"
+            subtitle="Explore local favorites"
+          />
         </View>
 
         <View style={styles.collage}>
@@ -158,6 +204,16 @@ export function SplashScreen({
                 ]}
                 style={StyleSheet.absoluteFill}
               />
+              <View style={styles.collageHeroHeader}>
+                <View style={styles.collageHeroPill}>
+                  <Sparkles size={12} color={colors.white} />
+                  <Text style={styles.collageHeroPillText}>Daily feed</Text>
+                </View>
+                <View style={styles.collageHeroLive}>
+                  <View style={styles.collageHeroLiveDot} />
+                  <Text style={styles.collageHeroLiveText}>Live matching</Text>
+                </View>
+              </View>
               <View style={styles.collageHeroMetricRow}>
                 <View style={styles.collageHeroMetric}>
                   <Footprints size={18} color={colors.white} />
@@ -169,7 +225,7 @@ export function SplashScreen({
                 <View style={styles.collageHeroMetric}>
                   <Users size={18} color={colors.white} />
                   <Text style={styles.collageHeroMetricValue}>Live</Text>
-                  <Text style={styles.collageHeroMetricLabel}>Buddy matching</Text>
+                  <Text style={styles.collageHeroMetricLabel}>Matches nearby</Text>
                 </View>
               </View>
             </ImageBackground>
@@ -180,11 +236,20 @@ export function SplashScreen({
             <View style={styles.collageCopy}>
               <Text style={styles.collageEyebrow}>Daily feed</Text>
               <Text style={styles.collageTitle}>Photo-first moments with your pet</Text>
+              <Text style={styles.collageBody}>
+                Capture walks, buddies, and neighborhood finds as they happen.
+              </Text>
             </View>
           </View>
 
-          <View style={styles.collageSecondaryRow}>
-            <View style={[styles.collageInfoCard, styles.collageInfoCardImageWrap]}>
+          <View style={[styles.collageSecondaryRow, isCompact && styles.collageSecondaryRowCompact]}>
+            <View
+              style={[
+                styles.collageInfoCard,
+                styles.collageInfoCardImageWrap,
+                isCompact && styles.collageInfoCardImageWrapCompact,
+              ]}
+            >
               <Image
                 source={WALKING_STREAK_COLLAGE_BG}
                 style={styles.collageStreakBgImage}
@@ -204,18 +269,18 @@ export function SplashScreen({
                   <Text style={styles.collageInfoBadgeText}>Walking streak</Text>
                 </View>
                 <View style={styles.collageInfoMetricRow}>
-                  <Text style={styles.collageInfoTitle}>
+                  <Text style={[styles.collageInfoTitle, isCompact && styles.collageInfoTitleCompact]}>
                     {displayedWeeklyDistanceKm.toFixed(1)}
                   </Text>
                   <Text style={styles.collageInfoUnit}>km</Text>
                 </View>
                 <Text style={styles.collageInfoSubtitle}>
-                  This week with your walking streak alive.
+                  Keep your weekly walking streak active.
                 </Text>
               </View>
             </View>
 
-            <Card style={styles.collageMiniCard}>
+            <Card style={[styles.collageMiniCard, isCompact && styles.collageMiniCardCompact]}>
               <ImageBackground
                 source={STREAK_CARD_BG}
                 style={styles.collageMiniPreview}
@@ -229,14 +294,14 @@ export function SplashScreen({
               </ImageBackground>
               <Text style={styles.collageMiniTitle}>Nearby pet friends</Text>
               <Text style={styles.collageMiniBody}>
-                As soon as your community starts posting, local buddies and places show up here.
+                As your community starts posting, nearby buddies and places appear here.
               </Text>
             </Card>
           </View>
         </View>
 
         <View style={styles.splashActionStack}>
-          <AppButton label="Create your account" size="lg" fullWidth onPress={onSignup} />
+          <AppButton label="Create account" size="lg" fullWidth onPress={onSignup} />
           <AppButton label="I already have an account" variant="outline" size="lg" fullWidth onPress={onLogin} />
         </View>
       </View>
@@ -287,7 +352,7 @@ export function LoginScreen({
       });
 
       if (authError || !authData.user) {
-        setError(mapAuthError(authError?.message ?? 'Could not sign in.'));
+        setError(mapAuthError(authError?.message ?? "Couldn't sign in."));
         return;
       }
 
@@ -300,7 +365,7 @@ export function LoginScreen({
 
       const { data: row, error: profileError } = await supabase
         .from('users')
-        .select('*')
+        .select(USERS_PROFILE_COLUMNS)
         .eq('id', authData.user.id)
         .maybeSingle();
 
@@ -326,13 +391,13 @@ export function LoginScreen({
     <AuthFormLayout
       onBack={onBack}
       title="Welcome back to Pawchio"
-      subtitle="Log in to jump back into your feed, walking stats, and nearby pet community."
-      accentTitle="Login"
+      subtitle="Sign in to get back to your feed, walk insights, and nearby pet community."
+      accentTitle="Sign in"
       accentSubtitle="Pick up where you left off"
     >
       <Card style={styles.formCard}>
         <View style={styles.formHeaderBlock}>
-          <Text style={styles.formHeroTitle}>Log In</Text>
+          <Text style={styles.formHeroTitle}>Sign in</Text>
         </View>
 
         {error ? <AuthErrorCard message={error} /> : null}
@@ -371,7 +436,7 @@ export function LoginScreen({
         />
 
         <AppButton
-          label={isSubmitting ? 'Signing in…' : 'Log In'}
+          label={isSubmitting ? 'Signing in...' : 'Sign in'}
           size="lg"
           fullWidth
           disabled={isSubmitting}
@@ -432,12 +497,12 @@ export function SignupScreen({
 
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email: email.trim(),
-      password: password.trim(),
+      password,
     });
 
     if (signUpError || !signUpData.user) {
       setIsSubmitting(false);
-      setError(mapAuthError(signUpError?.message ?? 'Could not create account.'));
+      setError(mapAuthError(signUpError?.message ?? "Couldn't create account."));
       return;
     }
 
@@ -456,7 +521,7 @@ export function SignupScreen({
       id: signUpData.user.id,
       email: email.trim(),
       full_name: trimmedName,
-      username: username.trim(),
+      username: normalizeUsername(username),
       bio: trimmedBio,
       avatar: DEFAULT_AVATAR_URI,
       posts: 0,
@@ -488,7 +553,7 @@ export function SignupScreen({
         setError('That username is already taken. Pick another.');
         return;
       }
-      setError(insertError.message ?? 'Could not save your profile.');
+      setError(insertError.message ?? "Couldn't save your profile.");
       return;
     }
 
@@ -502,13 +567,13 @@ export function SignupScreen({
     <AuthFormLayout
       onBack={onBack}
       title="Create your Pawchio profile"
-      subtitle="Set up your account and step into the same playful, community-first experience across feed, walks, and local discovery."
+      subtitle="Set up your account to unlock the full Pawchio experience across feed, walks, and local discovery."
       accentTitle="Sign Up"
       accentSubtitle="Join the pet community"
     >
       <Card style={styles.formCard}>
         <View style={styles.formHeaderBlock}>
-          <Text style={styles.formHeroTitle}>Create Account</Text>
+          <Text style={styles.formHeroTitle}>Create account</Text>
         </View>
 
         {error ? <AuthErrorCard message={error} /> : null}
@@ -529,12 +594,13 @@ export function SignupScreen({
           label="Username"
           value={username}
           onChangeText={(value) => {
-            setUsername(value);
+            setUsername(sanitizeUsernameInput(value));
             if (error) setError(null);
           }}
           placeholder="tailor_and_buddy"
           icon={<AtSign size={16} color={colors.textSoft} />}
           autoCapitalize="none"
+          autoCorrect={false}
         />
 
         <InputField
@@ -577,7 +643,7 @@ export function SignupScreen({
         />
 
         <AppButton
-          label={isSubmitting ? 'Creating account…' : 'Create Account'}
+          label={isSubmitting ? 'Creating account...' : 'Create account'}
           size="lg"
           fullWidth
           disabled={isSubmitting}
@@ -587,7 +653,7 @@ export function SignupScreen({
         <View style={styles.formFooter}>
           <Text style={styles.formFooterText}>Already have an account?</Text>
           <Pressable onPress={onShowLogin} style={({ pressed }) => [pressed && { opacity: 0.72 }]}>
-            <Text style={styles.formFooterLink}>Log in instead</Text>
+            <Text style={styles.formFooterLink}>Sign in instead</Text>
           </Pressable>
         </View>
       </Card>
@@ -610,6 +676,8 @@ function AuthFormLayout({
   accentSubtitle: string;
   children: React.ReactNode;
 }) {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 360;
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -617,14 +685,14 @@ function AuthFormLayout({
     >
       <ScrollView
         style={styles.screen}
-        contentContainerStyle={styles.authContent}
+        contentContainerStyle={[styles.authContent, isCompact && styles.authContentCompact]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.authHero}>
           <View style={styles.authBackRow}>
             <AppButton
-              variant="ghost"
+              variant="header"
               size="icon"
               icon={<ArrowLeft size={20} color={colors.text} />}
               onPress={onBack}
@@ -638,7 +706,7 @@ function AuthFormLayout({
               style={styles.authBadgeLogo}
             />
           </View>
-          <Text style={styles.authTitle}>{title}</Text>
+          <Text style={[styles.authTitle, isCompact && styles.authTitleCompact]}>{title}</Text>
           <Text style={styles.authSubtitle}>{subtitle}</Text>
 
           <Card style={styles.authAccentCard}>
@@ -682,10 +750,51 @@ function MiniStat({
   );
 }
 
+function SplashFeatureTile({
+  icon,
+  title,
+  subtitle,
+  tone,
+  compact = false,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  tone: 'primary' | 'warm' | 'amber';
+  compact?: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.splashFeatureTile,
+        compact && styles.splashFeatureTileCompact,
+        tone === 'primary' && styles.splashFeatureTilePrimary,
+        tone === 'warm' && styles.splashFeatureTileWarm,
+        tone === 'amber' && styles.splashFeatureTileAmber,
+      ]}
+    >
+      <View
+        style={[
+          styles.splashFeatureIcon,
+          tone === 'primary' && styles.splashFeatureIconPrimary,
+          tone === 'warm' && styles.splashFeatureIconWarm,
+          tone === 'amber' && styles.splashFeatureIconAmber,
+        ]}
+      >
+        {icon}
+      </View>
+      <Text style={styles.splashFeatureTitle}>{title}</Text>
+      <Text style={[styles.splashFeatureSubtitle, compact && styles.splashFeatureSubtitleCompact]}>
+        {subtitle}
+      </Text>
+    </View>
+  );
+}
+
 function AuthErrorCard({ message }: { message: string }) {
   return (
     <View style={styles.errorCard}>
-      <Text style={styles.errorTitle}>Please check a few details</Text>
+      <Text style={styles.errorTitle}>Please review a few details</Text>
       <Text style={styles.errorMessage}>{message}</Text>
     </View>
   );
@@ -703,7 +812,7 @@ function mapAuthError(message: string): string {
     return 'An account with this email already exists. Try logging in.';
   }
   if (lower.includes('network') || lower.includes('fetch')) {
-    return 'Could not reach the server. Check your connection and try again.';
+    return "Couldn't reach the server. Check your connection and try again.";
   }
   return message;
 }
@@ -715,8 +824,8 @@ function validateLogin(email: string, password: string): AuthError {
   if (!/\S+@\S+\.\S+/.test(email.trim())) {
     return 'Enter a valid email address.';
   }
-  if (password.trim().length < 6) {
-    return 'Password should be at least 6 characters.';
+  if (password.length < 6) {
+    return 'Your password must be at least 6 characters.';
   }
   return null;
 }
@@ -731,17 +840,16 @@ function validateSignup(
   if (!fullName.trim()) {
     return 'Full name is required.';
   }
-  if (!username.trim()) {
-    return 'Choose a username for your profile.';
-  }
+  const usernameError = validateUsername(username);
+  if (usernameError) return usernameError;
   if (!/\S+@\S+\.\S+/.test(email.trim())) {
     return 'Enter a valid email address.';
   }
-  if (password.trim().length < 8) {
+  if (!password.trim() || password.length < 8) {
     return 'Create a password with at least 8 characters.';
   }
   if (password !== confirmPassword) {
-    return 'Passwords do not match yet.';
+    return 'Passwords do not match.';
   }
   return null;
 }
@@ -802,6 +910,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xxl,
   },
+  splashContentCompact: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xl,
+  },
   splashCanvas: {
     gap: spacing.lg,
     position: 'relative',
@@ -815,6 +927,13 @@ const styles = StyleSheet.create({
     borderRadius: 85,
     backgroundColor: 'rgba(52, 87, 213, 0.10)',
   },
+  splashOrbTopCompact: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    top: -20,
+    right: -20,
+  },
   splashOrbBottom: {
     position: 'absolute',
     left: -40,
@@ -823,6 +942,13 @@ const styles = StyleSheet.create({
     height: 120,
     borderRadius: 60,
     backgroundColor: 'rgba(34, 197, 94, 0.08)',
+  },
+  splashOrbBottomCompact: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    left: -26,
+    top: 150,
   },
   brandLockup: {
     paddingTop: spacing.md,
@@ -839,26 +965,122 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadows.card,
   },
+  brandBadgeNarrow: {
+    width: 214,
+    height: 64,
+  },
   brandLogoImage: {
     width: '100%',
     height: '100%',
   },
   splashTitle: {
+    fontFamily: typography.title.fontFamily,
     fontSize: 34,
     lineHeight: 40,
     fontWeight: '700',
+    letterSpacing: -0.4,
     color: colors.text,
     maxWidth: 360,
+  },
+  splashTitleCompact: {
+    fontSize: 30,
+    lineHeight: 36,
+    maxWidth: '100%',
+  },
+  splashTitleNarrow: {
+    fontSize: 28,
+    lineHeight: 34,
   },
   splashSubtitle: {
     ...typography.body,
     color: colors.textMuted,
     maxWidth: 360,
   },
-  featurePills: {
+  splashTitleAccent: {
+    color: colors.primary,
+  },
+  splashPromisePill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(52, 87, 213, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 87, 213, 0.12)',
+    marginTop: spacing.xs,
+  },
+  splashPromiseText: {
+    ...typography.captionStrong,
+    color: colors.primary,
+  },
+  splashFeatureGrid: {
+    flexDirection: 'row',
     gap: spacing.sm,
+  },
+  splashFeatureGridCompact: {
+    gap: spacing.xs,
+  },
+  splashFeatureTile: {
+    flex: 1,
+    minHeight: 104,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surface,
+    ...shadows.card,
+  },
+  splashFeatureTileCompact: {
+    minHeight: 96,
+    paddingHorizontal: spacing.xs,
+  },
+  splashFeatureTilePrimary: {
+    backgroundColor: 'rgba(52, 87, 213, 0.07)',
+    borderColor: 'rgba(52, 87, 213, 0.16)',
+  },
+  splashFeatureTileWarm: {
+    backgroundColor: 'rgba(224, 122, 95, 0.09)',
+    borderColor: 'rgba(224, 122, 95, 0.18)',
+  },
+  splashFeatureTileAmber: {
+    backgroundColor: 'rgba(245, 158, 11, 0.09)',
+    borderColor: 'rgba(245, 158, 11, 0.18)',
+  },
+  splashFeatureIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splashFeatureIconPrimary: {
+    backgroundColor: 'rgba(52, 87, 213, 0.12)',
+  },
+  splashFeatureIconWarm: {
+    backgroundColor: 'rgba(224, 122, 95, 0.14)',
+  },
+  splashFeatureIconAmber: {
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+  },
+  splashFeatureTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  splashFeatureSubtitle: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  splashFeatureSubtitleCompact: {
+    fontSize: 11,
+    lineHeight: 15,
   },
   collage: {
     gap: spacing.md,
@@ -868,7 +1090,7 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   collageCardPrimary: {
-    height: 260,
+    height: 276,
     borderRadius: radius.xl,
     backgroundColor: colors.gray200,
   },
@@ -902,6 +1124,49 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: 'rgba(255,255,255,0.82)',
   },
+  collageHeroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  collageHeroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  collageHeroPillText: {
+    ...typography.captionStrong,
+    color: colors.white,
+  },
+  collageHeroLive: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(15, 23, 42, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  collageHeroLiveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: colors.accentAmber,
+  },
+  collageHeroLiveText: {
+    ...typography.captionStrong,
+    color: colors.white,
+  },
   collageOverlay: {
     position: 'absolute',
     left: 0,
@@ -924,9 +1189,18 @@ const styles = StyleSheet.create({
     ...typography.h2,
     color: colors.white,
   },
+  collageBody: {
+    ...typography.caption,
+    color: 'rgba(255,255,255,0.84)',
+    maxWidth: 230,
+    marginTop: 5,
+  },
   collageSecondaryRow: {
     flexDirection: 'row',
     gap: spacing.md,
+  },
+  collageSecondaryRowCompact: {
+    gap: spacing.sm,
   },
   collageInfoCard: {
     flex: 1,
@@ -936,12 +1210,15 @@ const styles = StyleSheet.create({
   },
   collageInfoCardImageWrap: {
     flex: 1,
-    minHeight: 156,
+    minHeight: 160,
     borderRadius: radius.xl,
     overflow: 'hidden',
     padding: 0,
     backgroundColor: colors.gray200,
     position: 'relative',
+  },
+  collageInfoCardImageWrapCompact: {
+    minHeight: 148,
   },
   collageStreakBgImage: {
     ...StyleSheet.absoluteFillObject,
@@ -976,10 +1253,16 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   collageInfoTitle: {
+    fontFamily: typography.title.fontFamily,
     fontSize: 34,
     lineHeight: 38,
     fontWeight: '700',
+    letterSpacing: -0.3,
     color: colors.white,
+  },
+  collageInfoTitleCompact: {
+    fontSize: 30,
+    lineHeight: 34,
   },
   collageInfoUnit: {
     ...typography.bodyStrong,
@@ -992,13 +1275,17 @@ const styles = StyleSheet.create({
     maxWidth: 160,
   },
   collageMiniCard: {
-    width: 130,
+    width: 132,
     padding: spacing.sm,
     gap: spacing.sm,
   },
+  collageMiniCardCompact: {
+    width: 120,
+    padding: spacing.xs,
+  },
   collageMiniPreview: {
     width: '100%',
-    height: 88,
+    height: 92,
     overflow: 'hidden',
   },
   collageMiniPreviewImage: {
@@ -1049,6 +1336,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxl,
     gap: spacing.lg,
   },
+  authContentCompact: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xl,
+  },
   authHero: {
     gap: spacing.md,
   },
@@ -1070,10 +1361,16 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   authTitle: {
+    fontFamily: typography.title.fontFamily,
     fontSize: 30,
     lineHeight: 36,
     fontWeight: '700',
+    letterSpacing: -0.35,
     color: colors.text,
+  },
+  authTitleCompact: {
+    fontSize: 28,
+    lineHeight: 34,
   },
   authSubtitle: {
     ...typography.body,

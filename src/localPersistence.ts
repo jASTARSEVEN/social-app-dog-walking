@@ -9,6 +9,7 @@ import {
   SwipeMatch,
   WalkHistoryEntry,
 } from './types';
+import { normalizeUsername } from './username';
 import {
   isSupabaseConfigured,
   resolveSupabaseAuthUserId,
@@ -494,7 +495,7 @@ export async function setJoinedBuddyUsernames(
   const deduped = Array.from(
     new Set(
       nextUsernames
-        .map((username) => username.trim().toLowerCase())
+        .map((username) => normalizeUsername(username))
         .filter(Boolean),
     ),
   );
@@ -528,9 +529,9 @@ export async function appendBuddyLikeContact(
   entry: BuddyLikeContact,
 ): Promise<BuddyLikeContact[]> {
   const current = await loadBuddyLikeContacts();
-  const peerKey = entry.peerUsername.trim().toLowerCase();
+  const peerKey = normalizeUsername(entry.peerUsername);
   const withoutPeer = current.filter(
-    (c) => c.peerUsername.trim().toLowerCase() !== peerKey,
+    (c) => normalizeUsername(c.peerUsername) !== peerKey,
   );
   const next = [entry, ...withoutPeer].slice(0, 200);
   await AsyncStorage.setItem(BUDDY_LIKE_CONTACTS_KEY, JSON.stringify(next));
@@ -576,7 +577,7 @@ export async function removeNotificationById(notificationId: string): Promise<nu
 export async function markChatNotificationsReadByPeer(
   peerUsername: string,
 ): Promise<number> {
-  const normalizedPeer = peerUsername.trim().toLowerCase();
+  const normalizedPeer = normalizeUsername(peerUsername);
   if (!normalizedPeer) {
     return 0;
   }
@@ -591,7 +592,7 @@ export async function markChatNotificationsReadByPeer(
       (notification) =>
         notification.type === 'message' &&
         (notification.chatKind == null || notification.chatKind === 'buddy') &&
-        notification.username.trim().toLowerCase() === normalizedPeer,
+        normalizeUsername(notification.username) === normalizedPeer,
     )
     .map((notification) => notification.id);
 
@@ -690,25 +691,40 @@ export async function appendNotification(
 }
 
 export async function loadBlockedUsernames(): Promise<string[]> {
-  return readJson<string[]>(BLOCKED_USERNAMES_KEY, []);
+  const current = await readJson<string[]>(BLOCKED_USERNAMES_KEY, []);
+  const normalized = Array.from(
+    new Set(current.map((username) => normalizeUsername(username)).filter(Boolean)),
+  );
+
+  if (
+    normalized.length !== current.length ||
+    current.some((username, index) => normalized[index] !== username)
+  ) {
+    await AsyncStorage.setItem(
+      BLOCKED_USERNAMES_KEY,
+      JSON.stringify(normalized),
+    );
+  }
+
+  return normalized;
 }
 
 export async function blockUsername(username: string): Promise<string[]> {
-  const trimmed = username.trim();
-  if (!trimmed) return loadBlockedUsernames();
+  const normalized = normalizeUsername(username);
+  if (!normalized) return loadBlockedUsernames();
 
   const current = await loadBlockedUsernames();
-  const next = Array.from(new Set([...current, trimmed]));
+  const next = Array.from(new Set([...current, normalized]));
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
   return next;
 }
 
 export async function unblockUsername(username: string): Promise<string[]> {
-  const trimmed = username.trim();
-  if (!trimmed) return loadBlockedUsernames();
+  const normalized = normalizeUsername(username);
+  if (!normalized) return loadBlockedUsernames();
 
   const current = await loadBlockedUsernames();
-  const next = current.filter((u) => u !== trimmed);
+  const next = current.filter((u) => u !== normalized);
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
   return next;
 }
@@ -869,8 +885,8 @@ async function insertBuddyChatMessageToSupabase(
     return false;
   }
 
-  const senderUsername = message.fromUsername.trim();
-  const recipientUsername = message.toUsername.trim();
+  const senderUsername = normalizeUsername(message.fromUsername);
+  const recipientUsername = normalizeUsername(message.toUsername);
 
   if (!senderUsername || !recipientUsername) {
     return false;

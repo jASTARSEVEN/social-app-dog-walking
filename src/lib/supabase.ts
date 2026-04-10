@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
+import { supabaseAuthStorage } from './supabaseAuthStorage';
 
 type Extra = {
   supabaseUrl?: string;
@@ -40,7 +40,7 @@ export const supabase = isSupabaseConfigured
       supabaseAnonKey,
       {
         auth: {
-          storage: AsyncStorage,
+          storage: supabaseAuthStorage,
           autoRefreshToken: true,
           persistSession: true,
           detectSessionInUrl: false,

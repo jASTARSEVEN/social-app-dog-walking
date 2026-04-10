@@ -1,5 +1,26 @@
 import { Platform, ViewStyle } from 'react-native';
 
+export const fonts = {
+  display: Platform.select({
+    ios: 'New York',
+    android: 'serif',
+    web: 'ui-serif',
+    default: 'serif',
+  }),
+  body: Platform.select({
+    ios: 'Avenir Next',
+    android: 'sans-serif',
+    web: 'ui-sans-serif',
+    default: 'sans-serif',
+  }),
+  mono: Platform.select({
+    ios: 'Menlo',
+    android: 'monospace',
+    web: 'ui-monospace',
+    default: 'monospace',
+  }),
+} as const;
+
 export const colors = {
   primary: '#3457D5',
   primaryDark: '#2A47B0',
@@ -115,44 +136,60 @@ export const shadows = {
 
 export const typography = {
   title: {
+    fontFamily: fonts.display,
     fontSize: 32,
     lineHeight: 38,
     fontWeight: '700',
+    letterSpacing: -0.6,
   } as const,
   h1: {
+    fontFamily: fonts.display,
     fontSize: 24,
     lineHeight: 30,
     fontWeight: '700',
+    letterSpacing: -0.3,
   } as const,
   h2: {
+    fontFamily: fonts.display,
     fontSize: 20,
     lineHeight: 26,
     fontWeight: '700',
+    letterSpacing: -0.25,
   } as const,
   h3: {
+    fontFamily: fonts.display,
     fontSize: 18,
     lineHeight: 24,
     fontWeight: '600',
+    letterSpacing: -0.15,
   } as const,
   body: {
+    fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 22,
     fontWeight: '400',
+    letterSpacing: 0.08,
   } as const,
   bodyStrong: {
+    fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 22,
     fontWeight: '600',
+    letterSpacing: 0.08,
   } as const,
   caption: {
+    fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
     fontWeight: '400',
+    letterSpacing: 0.12,
   } as const,
   captionStrong: {
+    fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
     fontWeight: '600',
+    letterSpacing: 0.12,
   } as const,
 };
 
