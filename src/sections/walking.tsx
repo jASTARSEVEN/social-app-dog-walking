@@ -59,12 +59,6 @@ const POINTS_PER_KM = 10;
 const COMPLETED_WALK_BONUS = 50;
 const WEEKLY_GOAL_METERS = 30 * 1609.344;
 const MONTHLY_GOAL_METERS = 120 * 1609.344;
-const DISPLAY_ROUTE_STEP_METERS_DEFAULT = 6;
-const DISPLAY_ROUTE_STEP_METERS_HIGH_ACCURACY = 4;
-const DISPLAY_ROUTE_STEP_METERS_MEDIUM_ACCURACY = 6;
-const DISPLAY_ROUTE_STEP_METERS_LOW_ACCURACY = 8;
-const DISPLAY_ROUTE_HIGH_ACCURACY_MAX_METERS = 10;
-const DISPLAY_ROUTE_MEDIUM_ACCURACY_MAX_METERS = 20;
 
 function metersToKm(meters: number) {
   return meters / 1000;
@@ -156,7 +150,7 @@ export function EnhancedWalkingTracker({
     return () => {
       isActive = false;
     };
-  }, [authUserId]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -264,7 +258,7 @@ export function EnhancedWalkingTracker({
   const computedAchievements = useMemo(() => {
     const totalWalks = walkHistory.length;
     const lifetimeMiles = metersToMiles(analytics.lifetimeMeters);
-    const maxStreakDays = computeMaxConsecutiveWalkDays(walkHistory);
+    const weeklyStreakDays = computeStreakDays(walkHistory);
     const monthlyMiles = metersToMiles(analytics.monthlyDistanceMeters);
     const uniqueLocationsVisited = countUniqueWalkLocations(walkHistory);
 
@@ -275,7 +269,7 @@ export function EnhancedWalkingTracker({
         return { ...tpl, unlocked: totalWalks >= 1 };
       }
       if (tpl.id === 2) {
-        return { ...tpl, unlocked: maxStreakDays >= 7, progress: maxStreakDays, target: 7 };
+        return { ...tpl, unlocked: weeklyStreakDays >= 7, progress: weeklyStreakDays, target: 7 };
       }
       if (tpl.id === 3) {
         return { ...tpl, unlocked: lifetimeMiles >= 26.2, progress: roundTo(lifetimeMiles, 1), target: 26.2 };
@@ -324,10 +318,6 @@ export function EnhancedWalkingTracker({
   );
 
   const distanceLabel = formatDistanceFromMeters(currentDistanceMeters, distanceUnit);
-  const displayRoute = useMemo(
-    () => simplifyRouteForDisplay(currentRoute),
-    [currentRoute],
-  );
   const currentRateLabel = distanceUnit === 'm' ? 'Avg Speed' : 'Avg Pace';
   const currentRateValue = formatPaceFromMeters(
     currentDuration,
@@ -589,7 +579,7 @@ export function EnhancedWalkingTracker({
               <View style={styles.liveRoutePanel}>
                 <AppMap
                   style={styles.liveRouteMap}
-                  route={displayRoute}
+                  route={currentRoute}
                   userLocation={currentLocation}
                   showsUserLocation={Boolean(currentLocation)}
                   showZoomControls
@@ -1007,65 +997,6 @@ function roundTo(n: number, decimals: number) {
   return Math.round(n * p) / p;
 }
 
-function simplifyRouteForDisplay(route: Coordinate[]) {
-  if (route.length <= 2) {
-    return route;
-  }
-
-  // Keep all raw points for distance stats, but remove tiny jitter steps for rendering.
-  const averageAccuracy = computeAverageAccuracy(route);
-  const minStepMeters =
-    averageAccuracy == null
-      ? DISPLAY_ROUTE_STEP_METERS_DEFAULT
-      : averageAccuracy <= DISPLAY_ROUTE_HIGH_ACCURACY_MAX_METERS
-        ? DISPLAY_ROUTE_STEP_METERS_HIGH_ACCURACY
-        : averageAccuracy <= DISPLAY_ROUTE_MEDIUM_ACCURACY_MAX_METERS
-          ? DISPLAY_ROUTE_STEP_METERS_MEDIUM_ACCURACY
-          : DISPLAY_ROUTE_STEP_METERS_LOW_ACCURACY;
-
-  const simplified: Coordinate[] = [route[0]];
-
-  for (let i = 1; i < route.length - 1; i += 1) {
-    const point = route[i];
-    const previousKept = simplified[simplified.length - 1];
-    const distanceFromPreviousKept = distanceBetweenMeters(previousKept, point);
-
-    if (distanceFromPreviousKept >= minStepMeters) {
-      simplified.push(point);
-    }
-  }
-
-  const finalPoint = route[route.length - 1];
-  const previousKept = simplified[simplified.length - 1];
-  if (
-    !previousKept.timestamp ||
-    !finalPoint.timestamp ||
-    previousKept.timestamp !== finalPoint.timestamp
-  ) {
-    simplified.push(finalPoint);
-  }
-
-  return simplified;
-}
-
-function computeAverageAccuracy(route: Coordinate[]) {
-  let total = 0;
-  let count = 0;
-
-  for (const point of route) {
-    if (typeof point.accuracy === 'number' && Number.isFinite(point.accuracy) && point.accuracy > 0) {
-      total += point.accuracy;
-      count += 1;
-    }
-  }
-
-  if (!count) {
-    return null;
-  }
-
-  return total / count;
-}
-
 function startOfLocalWeekMonday(date: Date) {
   const d = new Date(date);
   const day = d.getDay(); // 0 = Sun, 1 = Mon, ...
@@ -1079,7 +1010,7 @@ function localDayKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
-function computeMaxConsecutiveWalkDays(walkHistory: WalkHistoryEntry[]) {
+function computeStreakDays(walkHistory: WalkHistoryEntry[]) {
   const dayKeys = new Set<string>();
   for (const entry of walkHistory) {
     const endedAtMs = new Date(entry.endedAt).getTime();
@@ -1089,36 +1020,17 @@ function computeMaxConsecutiveWalkDays(walkHistory: WalkHistoryEntry[]) {
     dayKeys.add(localDayKey(ended));
   }
 
-  if (!dayKeys.size) {
-    return 0;
+  let streak = 0;
+  const cursor = new Date();
+  cursor.setHours(0, 0, 0, 0);
+
+  // Count back from today.
+  while (dayKeys.has(localDayKey(cursor))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
   }
 
-  const days = Array.from(dayKeys)
-    .map((key) => {
-      const [year, month, day] = key.split('-').map(Number);
-      const local = new Date(year, (month ?? 1) - 1, day ?? 1);
-      local.setHours(0, 0, 0, 0);
-      return local.getTime();
-    })
-    .sort((a, b) => a - b);
-
-  let maxStreak = 1;
-  let currentStreak = 1;
-  const DAY_MS = 24 * 60 * 60 * 1000;
-
-  for (let i = 1; i < days.length; i += 1) {
-    const gap = days[i] - days[i - 1];
-    if (gap === DAY_MS) {
-      currentStreak += 1;
-      if (currentStreak > maxStreak) {
-        maxStreak = currentStreak;
-      }
-    } else {
-      currentStreak = 1;
-    }
-  }
-
-  return maxStreak;
+  return streak;
 }
 
 function computeWeekDistanceChart(

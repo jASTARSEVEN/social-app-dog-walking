@@ -28,11 +28,10 @@ import {
   markChatNotificationsReadByActivityId,
   subscribeNotificationChanges,
 } from './localPersistence';
-import { AppTab, BottomTab, EnvironmentStyle, Post, UserProfile } from './types';
+import { AppTab, BottomTab, Post, UserProfile } from './types';
 import { normalizeUsername } from './username';
 import { colors } from './theme';
 import { AppRoot } from './ui';
-import { DEFAULT_ENVIRONMENT_STYLE } from './environmentStyles';
 import {
   LaunchSplashScreen,
   LoginScreen,
@@ -60,7 +59,6 @@ type EntryStage = 'splash' | 'login' | 'signup' | 'app';
 const HAS_SEEN_LAUNCH_SPLASH_KEY = 'pawchio_has_seen_launch_splash';
 const AUTH_SESSION_KEY = 'pawchio_auth_session';
 const AUTH_REMEMBER_ME_KEY = 'pawchio_auth_remember_me';
-const APP_ENVIRONMENT_STYLE_KEY = 'pawchio_environment_style';
 const LAUNCH_SPLASH_DURATION_MS = 1800;
 
 interface StoredAuthSession {
@@ -114,9 +112,6 @@ export default function PawchioApp() {
   const [chatUnreadGroupActivityIds, setChatUnreadGroupActivityIds] = useState<
     string[]
   >([]);
-  const [environmentStyle, setEnvironmentStyle] = useState<EnvironmentStyle>(
-    DEFAULT_ENVIRONMENT_STYLE,
-  );
   const chatBadgeRefreshSeqRef = useRef(0);
 
   useEffect(() => {
@@ -125,20 +120,11 @@ export default function PawchioApp() {
 
     const prepareEntry = async () => {
       try {
-        const [hasSeenLaunchSplash, storedSession, rememberMeSetting, storedEnvironmentStyle] = await Promise.all([
+        const [hasSeenLaunchSplash, storedSession, rememberMeSetting] = await Promise.all([
           AsyncStorage.getItem(HAS_SEEN_LAUNCH_SPLASH_KEY),
           AsyncStorage.getItem(AUTH_SESSION_KEY),
           AsyncStorage.getItem(AUTH_REMEMBER_ME_KEY),
-          AsyncStorage.getItem(APP_ENVIRONMENT_STYLE_KEY),
         ]);
-        if (
-          storedEnvironmentStyle === 'cozy_morning' ||
-          storedEnvironmentStyle === 'forest_trail' ||
-          storedEnvironmentStyle === 'sunset_park' ||
-          storedEnvironmentStyle === 'night_walk'
-        ) {
-          setEnvironmentStyle(storedEnvironmentStyle);
-        }
 
         const shouldRestoreSupabaseSession = rememberMeSetting !== 'false';
         let restoredSession: StoredAuthSession | null = null;
@@ -283,10 +269,6 @@ export default function PawchioApp() {
       }
     };
   }, []);
-
-  useEffect(() => {
-    void AsyncStorage.setItem(APP_ENVIRONMENT_STYLE_KEY, environmentStyle);
-  }, [environmentStyle]);
 
   useEffect(() => {
     if (!persistAuthSession || entryStage !== 'app') {
@@ -806,6 +788,7 @@ export default function PawchioApp() {
           isLoadingPosts={feedPostsLoading}
           onBack={() => setViewingProfile(null)}
           isFollowing={false}
+          authUserId={supabaseAuthUserId}
         />
       );
     }
@@ -896,8 +879,6 @@ export default function PawchioApp() {
             onEditProfile={() => setShowEditProfile(true)}
             onDeletePost={handleDeletePost}
             onLogout={handleLogout}
-            environmentStyle={environmentStyle}
-            onEnvironmentStyleChange={setEnvironmentStyle}
             authUserId={supabaseAuthUserId}
           />
         );
@@ -956,7 +937,7 @@ export default function PawchioApp() {
   };
 
   return (
-    <AppRoot environmentStyle={environmentStyle}>
+    <AppRoot>
       <StatusBar style="dark" />
       <View style={styles.app}>
         {entryStage === 'app' ? (

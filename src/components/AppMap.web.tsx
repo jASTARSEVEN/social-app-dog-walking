@@ -64,12 +64,12 @@ export function AppMap({
 
   const fitPoints = useMemo(
     () => [
-      ...(userLocation ? [userLocation] : []),
+      ...(userLocation && showsUserLocation ? [userLocation] : []),
       ...markers.map((marker) => marker.coordinate),
       ...(draftPin ? [draftPin] : []),
       ...route,
     ],
-    [draftPin, markers, route, userLocation],
+    [draftPin, markers, route, showsUserLocation, userLocation],
   );
 
   useEffect(() => {
@@ -88,11 +88,10 @@ export function AppMap({
         mapsRef.current = maps;
 
         if (!mapRef.current) {
-          const initialCenter = userLocation ?? DEFAULT_COORDINATE;
           mapRef.current = new maps.Map(mapElementRef.current, {
             center: {
-              lat: initialCenter.latitude,
-              lng: initialCenter.longitude,
+              lat: DEFAULT_COORDINATE.latitude,
+              lng: DEFAULT_COORDINATE.longitude,
             },
             // Slightly closer default zoom so single-point views (like live walking)
             // feel more informative without needing manual zoom.
@@ -120,7 +119,7 @@ export function AppMap({
     return () => {
       isActive = false;
     };
-  }, [userLocation]);
+  }, []);
 
   useEffect(() => {
     if (!mapRef.current) {

@@ -9,8 +9,7 @@
     "web": "node scripts/start-web-https.cjs",
     "build:android": "npx eas-cli@latest build --platform android --profile preview",
     "build:ios": "npx eas-cli@latest build --platform ios --profile preview",
-    "typecheck": "tsc --noEmit",
-    "test:share": "node --test scripts/share-workflow.test.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { fetchUserStatsByUsername, persistUserProfileToSupabase } from '../lib/authProfile';
 import { uploadAvatarImageToSupabase, uploadPetImageToSupabase } from '../lib/supabaseStorage';
@@ -38,8 +38,7 @@ import {
 import { badgeProgress } from '../constants/profileBadges';
 import { uniqueImageUris } from '../defaults';
 import { colors, radius, spacing, typography } from '../theme';
-import { EnvironmentStyle, Pet, Post, UserProfile, WalkHistoryEntry } from '../types';
-import { ENVIRONMENT_STYLE_OPTIONS } from '../environmentStyles';
+import { Pet, Post, UserProfile, WalkHistoryEntry } from '../types';
 import { sanitizeUsernameInput, validateUsername } from '../username';
 import {
   AppButton,
@@ -50,7 +49,6 @@ import {
   AppHeader,
   LoadingStateCard,
   ProgressBar,
-  SelectField,
   ScreenScrollView,
   SegmentedTabs,
   ToggleRow,
@@ -65,8 +63,6 @@ export function EnhancedProfile({
   onEditProfile,
   onDeletePost,
   onLogout,
-  environmentStyle,
-  onEnvironmentStyleChange,
   authUserId,
 }: {
   profile: UserProfile;
@@ -77,8 +73,6 @@ export function EnhancedProfile({
   onEditProfile?: () => void;
   onDeletePost?: (post: Post) => Promise<boolean> | boolean;
   onLogout?: () => void;
-  environmentStyle: EnvironmentStyle;
-  onEnvironmentStyleChange: (style: EnvironmentStyle) => void;
   authUserId?: string | null;
 }) {
   const { width } = useWindowDimensions();
@@ -334,16 +328,6 @@ export function EnhancedProfile({
             value={nearbyAlerts}
             onValueChange={setNearbyAlerts}
           />
-          <SelectField
-            label="Environment style"
-            placeholder="Choose a visual mood"
-            value={environmentStyle}
-            onChange={(value) => onEnvironmentStyleChange(value as EnvironmentStyle)}
-            options={ENVIRONMENT_STYLE_OPTIONS.map((option) => ({
-              value: option.value,
-              label: `${option.label} - ${option.description}`,
-            }))}
-          />
           <AppButton
             label="Copy profile link"
             variant="outline"
@@ -406,12 +390,14 @@ export function ViewOtherProfile({
   isLoadingPosts = false,
   onBack,
   isFollowing = false,
+  authUserId,
 }: {
   profile: UserProfile;
   userPosts: Post[];
   isLoadingPosts?: boolean;
   onBack?: () => void;
   isFollowing?: boolean;
+  authUserId?: string | null;
 }) {
   const { width } = useWindowDimensions();
   const isCompact = width < 360;
@@ -424,6 +410,7 @@ export function ViewOtherProfile({
     following: profile.following,
   });
   const [isStatsLoading, setIsStatsLoading] = useState(isSupabaseConfigured);
+  const [viewerLifetimeDistanceKm, setViewerLifetimeDistanceKm] = useState(0);
   const [message, setMessage] = useState('');
   const [showMessageComposer, setShowMessageComposer] = useState(false);
 
@@ -459,6 +446,20 @@ export function ViewOtherProfile({
       cancelled = true;
     };
   }, [profile.username]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const history = await loadWalkHistory({ authUserId });
+      if (cancelled) return;
+      const lifetimeMeters = history.reduce((sum, entry) => sum + entry.distanceMeters, 0);
+      setViewerLifetimeDistanceKm(Math.round((lifetimeMeters / 1000) * 10) / 10);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUserId]);
 
   const handleToggleFollow = () => {
     setFollowing((current) => {
@@ -560,15 +561,11 @@ export function ViewOtherProfile({
             />
           </View>
 
-          <Card style={styles.walkingUnavailableCard}>
-            <View style={styles.walkingUnavailableHeader}>
-              <Trophy size={18} color={colors.primary} />
-              <Text style={styles.walkingUnavailableTitle}>Walking statistics</Text>
-            </View>
-            <Text style={styles.walkingUnavailableText}>
-              Walking achievements are only visible on your own profile.
-            </Text>
-          </Card>
+          <WalkingStatsProfile
+            lifetimeDistance={viewerLifetimeDistanceKm}
+            petName="Buddy"
+            compact={isCompact}
+          />
 
           <View style={styles.petsSection}>
             <View style={styles.petsTitleRow}>
@@ -648,12 +645,6 @@ export function EditProfile({
   authUserId?: string | null;
 }) {
   const [formData, setFormData] = useState<UserProfile>(profile);
-  const usernameInputRef = useRef<TextInput | null>(null);
-  const degreeInputRef = useRef<TextInput | null>(null);
-  const schoolInputRef = useRef<TextInput | null>(null);
-  const yearInputRef = useRef<TextInput | null>(null);
-  const jobTitleInputRef = useRef<TextInput | null>(null);
-  const companyInputRef = useRef<TextInput | null>(null);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [petPhotoTargetId, setPetPhotoTargetId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -851,11 +842,6 @@ export function EditProfile({
             }
             autoCapitalize="none"
             autoCorrect={false}
-            inputRef={usernameInputRef}
-            returnKeyType="next"
-            onSubmitEditing={() => {
-              degreeInputRef.current?.focus();
-            }}
           />
           <ProfileTextArea label="Bio" value={formData.bio} onChange={(value) => setFormData({ ...formData, bio: value })} />
         </Card>
@@ -872,11 +858,6 @@ export function EditProfile({
                   education: { ...(formData.education || { degree: '', school: '', year: '' }), degree: value },
                 })
               }
-              inputRef={degreeInputRef}
-              returnKeyType="next"
-              onSubmitEditing={() => {
-                schoolInputRef.current?.focus();
-              }}
             />
             <ProfileInput
               label="School"
@@ -887,11 +868,6 @@ export function EditProfile({
                   education: { ...(formData.education || { degree: '', school: '', year: '' }), school: value },
                 })
               }
-              inputRef={schoolInputRef}
-              returnKeyType="next"
-              onSubmitEditing={() => {
-                yearInputRef.current?.focus();
-              }}
             />
             <ProfileInput
               label="Graduation Year"
@@ -902,11 +878,6 @@ export function EditProfile({
                   education: { ...(formData.education || { degree: '', school: '', year: '' }), year: value },
                 })
               }
-              inputRef={yearInputRef}
-              returnKeyType="next"
-              onSubmitEditing={() => {
-                jobTitleInputRef.current?.focus();
-              }}
             />
           </Card>
         </View>
@@ -923,11 +894,6 @@ export function EditProfile({
                   occupation: { ...(formData.occupation || { title: '', company: '' }), title: value },
                 })
               }
-              inputRef={jobTitleInputRef}
-              returnKeyType="next"
-              onSubmitEditing={() => {
-                companyInputRef.current?.focus();
-              }}
             />
             <ProfileInput
               label="Company"
@@ -938,14 +904,6 @@ export function EditProfile({
                   occupation: { ...(formData.occupation || { title: '', company: '' }), company: value },
                 })
               }
-              inputRef={companyInputRef}
-              returnKeyType="done"
-              onSubmitEditing={() => {
-                if (!isSaving) {
-                  void handleSave();
-                }
-              }}
-              blurOnSubmit
             />
           </Card>
         </View>
@@ -1674,10 +1632,6 @@ function ProfileInput({
   autoCapitalize,
   autoCorrect,
   keyboardType,
-  onSubmitEditing,
-  returnKeyType,
-  blurOnSubmit,
-  inputRef,
 }: {
   label: string;
   value: string;
@@ -1686,16 +1640,11 @@ function ProfileInput({
   autoCapitalize?: TextInputProps['autoCapitalize'];
   autoCorrect?: boolean;
   keyboardType?: TextInputProps['keyboardType'];
-  onSubmitEditing?: TextInputProps['onSubmitEditing'];
-  returnKeyType?: TextInputProps['returnKeyType'];
-  blurOnSubmit?: TextInputProps['blurOnSubmit'];
-  inputRef?: React.RefObject<TextInput | null>;
 }) {
   return (
     <View style={{ gap: 6 }}>
       <Text style={[styles.profileFieldLabel, compact && { fontSize: 11 }]}>{label}</Text>
       <TextInput
-        ref={inputRef}
         value={value}
         onChangeText={onChange}
         placeholder={label}
@@ -1703,9 +1652,6 @@ function ProfileInput({
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
         keyboardType={keyboardType}
-        onSubmitEditing={onSubmitEditing}
-        returnKeyType={returnKeyType}
-        blurOnSubmit={blurOnSubmit}
         style={[styles.profileTextInput, compact && { minHeight: 38 }]}
       />
     </View>
@@ -2199,23 +2145,6 @@ const styles = StyleSheet.create({
   nextGoalProgressValue: {
     ...typography.captionStrong,
     color: colors.text,
-  },
-  walkingUnavailableCard: {
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  walkingUnavailableHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  walkingUnavailableTitle: {
-    ...typography.bodyStrong,
-    color: colors.text,
-  },
-  walkingUnavailableText: {
-    ...typography.caption,
-    color: colors.textMuted,
   },
   profileGrid: {
     flexDirection: 'row',
