@@ -4,8 +4,11 @@ import {
   Animated,
   Easing,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   KeyboardTypeOptions,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleProp,
@@ -44,6 +47,28 @@ import { subscribeAppNotice, type AppNoticePayload } from './noticeBus';
 export interface SelectOption {
   label: string;
   value: string;
+}
+
+/** Extra scroll padding when the software keyboard is open so bottom actions stay reachable. */
+function useKeyboardBottomInset() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+  return height;
 }
 
 const BRAND_LOGO_IMAGE = require('./assets/brand-logo.png');
@@ -436,6 +461,17 @@ export function ScreenScrollView({
   stickyHeaderIndices?: number[];
   onScroll?: (event: any) => void;
 }) {
+  const keyboardInset = useKeyboardBottomInset();
+  const mergedContent = StyleSheet.flatten([
+    styles.screenContent,
+    { flexGrow: 1 },
+    contentContainerStyle,
+  ]) as ViewStyle;
+  const basePaddingBottom =
+    typeof mergedContent.paddingBottom === 'number'
+      ? mergedContent.paddingBottom
+      : layout.contentBottomInset;
+
   return (
     <ScrollView
       style={[
@@ -446,13 +482,15 @@ export function ScreenScrollView({
       ]}
       contentContainerStyle={[
         styles.screenContent,
-        { flexGrow: 1, paddingBottom: layout.contentBottomInset },
+        { flexGrow: 1 },
         contentContainerStyle,
+        { paddingBottom: basePaddingBottom + keyboardInset },
       ]}
       stickyHeaderIndices={stickyHeaderIndices}
       onScroll={onScroll}
       scrollEventThrottle={16}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       showsVerticalScrollIndicator={false}
     >
       {children}
@@ -1115,6 +1153,8 @@ export function AppModal({
   overlay?: ReactNode;
   onRequestClose?: () => void;
 }) {
+  const keyboardInset = useKeyboardBottomInset();
+
   const modalCard = (
     <View
       style={[
@@ -1144,14 +1184,16 @@ export function AppModal({
               presentation === 'sheet'
                 ? styles.modalScrollViewportContentSheet
                 : styles.modalScrollViewportContentCenter,
+              keyboardInset > 0 && { paddingBottom: keyboardInset },
             ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             {modalCard}
           </ScrollView>
         ) : (
-          <View
+          <KeyboardAvoidingView
             pointerEvents="box-none"
             style={[
               styles.modalViewport,
@@ -1159,9 +1201,19 @@ export function AppModal({
                 ? styles.modalViewportSheet
                 : styles.modalViewportCenter,
             ]}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? spacing.md : 0}
           >
-            {modalCard}
-          </View>
+            <View
+              style={
+                Platform.OS === 'android' && keyboardInset > 0
+                  ? { paddingBottom: keyboardInset }
+                  : undefined
+              }
+            >
+              {modalCard}
+            </View>
+          </KeyboardAvoidingView>
         )}
         {overlay ? (
           <View style={styles.modalStackOverlay} pointerEvents="box-none">
