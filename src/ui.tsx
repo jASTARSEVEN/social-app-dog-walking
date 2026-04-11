@@ -1103,12 +1103,17 @@ export function AppModal({
   children,
   presentation = 'sheet',
   scrollable = false,
+  overlay,
+  onRequestClose,
 }: {
   visible: boolean;
   onClose: () => void;
   children: ReactNode;
   presentation?: 'sheet' | 'center';
   scrollable?: boolean;
+  /** Renders above the modal card (same native Modal). Use instead of a second Modal — stacked Modals are unreliable on iOS. */
+  overlay?: ReactNode;
+  onRequestClose?: () => void;
 }) {
   const modalCard = (
     <View
@@ -1127,7 +1132,7 @@ export function AppModal({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={onRequestClose ?? onClose}
     >
       <View style={styles.modalOverlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
@@ -1158,6 +1163,11 @@ export function AppModal({
             {modalCard}
           </View>
         )}
+        {overlay ? (
+          <View style={styles.modalStackOverlay} pointerEvents="box-none">
+            {overlay}
+          </View>
+        ) : null}
       </View>
     </Modal>
   );
@@ -1916,6 +1926,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
+  },
+  modalStackOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 2,
   },
   modalViewport: {
     flex: 1,

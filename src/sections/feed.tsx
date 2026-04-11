@@ -1151,6 +1151,10 @@ export function CreatePostModal({
   const [selectedImage, setSelectedImage] = useState<string>();
   const [showGallery, setShowGallery] = useState(false);
 
+  useEffect(() => {
+    if (!visible) setShowGallery(false);
+  }, [visible]);
+
   const handlePickPhotoFromDevice = async () => {
     const nextImage = await pickImageFromDevice();
     if (!nextImage) return;
@@ -1191,9 +1195,68 @@ export function CreatePostModal({
     }
   };
 
+  const galleryOverlay = showGallery ? (
+    <View style={styles.galleryOverlayWrap}>
+      <Pressable
+        style={styles.galleryOverlayBackdrop}
+        onPress={() => setShowGallery(false)}
+      />
+      <View style={styles.galleryOverlayCenter} pointerEvents="box-none">
+        <View style={styles.galleryOverlayCard}>
+          <Text style={styles.dialogTitle}>Choose a photo</Text>
+          <Text style={styles.dialogSubtitle}>
+            Pick one of your current Pawchio visuals for this post.
+          </Text>
+          <AppButton
+            label="Upload from device"
+            variant="outline"
+            fullWidth
+            onPress={() => void handlePickPhotoFromDevice()}
+          />
+          <ScrollView
+            style={{ maxHeight: 360 }}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.galleryGrid}
+          >
+            {mediaOptions.length ? (
+              mediaOptions.map((image) => (
+                <Pressable
+                  key={image}
+                  onPress={() => {
+                    setSelectedImage(image);
+                    setShowGallery(false);
+                  }}
+                  style={styles.galleryTile}
+                >
+                  <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
+                </Pressable>
+              ))
+            ) : (
+              <View style={styles.emptyGalleryState}>
+                <Dog size={22} color={colors.primary} />
+                <Text style={styles.emptyGalleryTitle}>No saved images yet</Text>
+                <Text style={styles.emptyGallerySubtitle}>
+                  Add a pet photo to your profile first, or share a text-only post for now.
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </View>
+  ) : null;
+
   return (
-    <>
-      <AppModal visible={visible} onClose={handleDismiss} presentation="sheet">
+    <AppModal
+      visible={visible}
+      onClose={handleDismiss}
+      onRequestClose={() => {
+        if (showGallery) setShowGallery(false);
+        else handleDismiss();
+      }}
+      presentation="sheet"
+      overlay={galleryOverlay}
+    >
       <AppHeader
         left={
           <AppButton
@@ -1258,53 +1321,7 @@ export function CreatePostModal({
           />
         </Card>
       </View>
-      </AppModal>
-
-      <AppModal
-        visible={showGallery}
-        onClose={() => setShowGallery(false)}
-        presentation="center"
-      >
-      <Text style={styles.dialogTitle}>Choose a photo</Text>
-      <Text style={styles.dialogSubtitle}>
-        Pick one of your current Pawchio visuals for this post.
-      </Text>
-      <AppButton
-        label="Upload from device"
-        variant="outline"
-        fullWidth
-        onPress={() => void handlePickPhotoFromDevice()}
-      />
-      <ScrollView
-        style={{ maxHeight: 360 }}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.galleryGrid}
-      >
-          {mediaOptions.length ? (
-            mediaOptions.map((image) => (
-              <Pressable
-                key={image}
-                onPress={() => {
-                  setSelectedImage(image);
-                  setShowGallery(false);
-                }}
-                style={styles.galleryTile}
-              >
-                <Image source={{ uri: image }} style={styles.galleryImage} resizeMode="cover" />
-              </Pressable>
-            ))
-          ) : (
-            <View style={styles.emptyGalleryState}>
-              <Dog size={22} color={colors.primary} />
-              <Text style={styles.emptyGalleryTitle}>No saved images yet</Text>
-              <Text style={styles.emptyGallerySubtitle}>
-                Add a pet photo to your profile first, or share a text-only post for now.
-              </Text>
-            </View>
-          )}
-        </ScrollView>
-      </AppModal>
-    </>
+    </AppModal>
   );
 }
 
@@ -1756,6 +1773,29 @@ const styles = StyleSheet.create({
     height: 180,
     borderRadius: radius.lg,
     marginBottom: spacing.md,
+  },
+  galleryOverlayWrap: {
+    flex: 1,
+  },
+  galleryOverlayBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+  },
+  galleryOverlayCenter: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  galleryOverlayCard: {
+    width: '100%',
+    maxWidth: layout.frameMaxWidth - 16,
+    alignSelf: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.modal,
   },
   galleryGrid: {
     flexDirection: 'row',
