@@ -87,7 +87,7 @@ import {
   setJoinedBuddyPostIds,
   setJoinedBuddyUsernames,
 } from '../localPersistence';
-import { colors, layout, radius, spacing, typography } from '../theme';
+import { colors, layout, radius, shadows, spacing, typography } from '../theme';
 import {
   deleteCommunityDiscoveryPostFromSupabase,
   fetchPublishedCommunityDiscoveryFromSupabase,
@@ -4491,6 +4491,7 @@ export function PetFriendlyMap({
 
     setMarkerItems((current) => [nextMarker, ...current]);
     setSelectedMarker(nextMarker);
+    setShowLocationPicker(false);
     setShowAddDialog(false);
     resetLocationDraft();
     const result = await appendCustomMapMarker(nextMarker, authUserId);
@@ -4556,6 +4557,61 @@ export function PetFriendlyMap({
 
     showAppNotice('Location removed', `${marker.name} was removed from the map.`);
   };
+
+  const closeAddLocationDialog = () => {
+    setShowLocationPicker(false);
+    setShowAddDialog(false);
+  };
+
+  const mapLocationPickerOverlay = showLocationPicker ? (
+    <View style={styles.mapPickerOverlayWrap}>
+      <Pressable
+        style={styles.mapPickerOverlayBackdrop}
+        onPress={() => setShowLocationPicker(false)}
+      />
+      <View style={styles.mapPickerOverlayCenter} pointerEvents="box-none">
+        <View style={styles.mapPickerOverlayCard}>
+          <Text style={styles.modalDialogTitle}>Set the map pin</Text>
+          <Text style={styles.modalDialogSubtitle}>
+            Tap the map to drop a pin or use your current location.
+          </Text>
+          <AppButton
+            label="Use Current Location"
+            variant="outline"
+            fullWidth
+            disabled={
+              approximateWebLocation.isLoadingApproximateLocation &&
+              !resolvedUserLocation
+            }
+            onPress={() => void handleUseCurrentDraftLocation()}
+          />
+          <DiscoveryLocationBanner
+            exactLocation={gpsLocation.currentLocation}
+            exactLocationError={gpsLocation.locationError}
+            approximateLocation={approximateWebLocation.approximateLocation}
+            approximateLocationError={approximateWebLocation.approximateLocationError}
+            isLoadingApproximateLocation={
+              approximateWebLocation.isLoadingApproximateLocation
+            }
+            style={{ marginTop: spacing.sm }}
+          />
+          <AppMap
+            style={styles.mapPickerCanvas}
+            markers={mapViewMarkers}
+            draftPin={draftPin}
+            onMapPress={handleDraftMapPress}
+            userLocation={resolvedUserLocation}
+            showsUserLocation={Boolean(resolvedUserLocation)}
+          />
+          <Text style={styles.mapPickerHelperText}>
+            {draftCoordinates
+              ? `Selected: ${draftCoordinates.label}`
+              : 'Tap anywhere on the map to place your new location pin.'}
+          </Text>
+        </View>
+      </View>
+    </View>
+  ) : null;
 
   return (
     <>
@@ -4693,9 +4749,17 @@ export function PetFriendlyMap({
 
       <AppModal
         visible={showAddDialog}
-        onClose={() => setShowAddDialog(false)}
+        onClose={closeAddLocationDialog}
+        onRequestClose={() => {
+          if (showLocationPicker) {
+            setShowLocationPicker(false);
+          } else {
+            closeAddLocationDialog();
+          }
+        }}
         presentation="sheet"
         scrollable
+        overlay={mapLocationPickerOverlay}
       >
         <View style={styles.modalDialogHeader}>
           <Text style={styles.modalDialogTitle}>Add Pet-Friendly Location</Text>
@@ -4703,7 +4767,7 @@ export function PetFriendlyMap({
             variant="ghost"
             size="icon"
             icon={<X size={18} color={colors.textMuted} />}
-            onPress={() => setShowAddDialog(false)}
+            onPress={closeAddLocationDialog}
           />
         </View>
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
@@ -4828,50 +4892,6 @@ export function PetFriendlyMap({
             </View>
           </View>
         ) : null}
-      </AppModal>
-
-      <AppModal
-        visible={showLocationPicker}
-        onClose={() => setShowLocationPicker(false)}
-        presentation="center"
-      >
-        <Text style={styles.modalDialogTitle}>Set the map pin</Text>
-        <Text style={styles.modalDialogSubtitle}>
-          Tap the map to drop a pin or use your current location.
-        </Text>
-        <AppButton
-          label="Use Current Location"
-          variant="outline"
-          fullWidth
-          disabled={
-            approximateWebLocation.isLoadingApproximateLocation &&
-            !resolvedUserLocation
-          }
-          onPress={() => void handleUseCurrentDraftLocation()}
-        />
-        <DiscoveryLocationBanner
-          exactLocation={gpsLocation.currentLocation}
-          exactLocationError={gpsLocation.locationError}
-          approximateLocation={approximateWebLocation.approximateLocation}
-          approximateLocationError={approximateWebLocation.approximateLocationError}
-          isLoadingApproximateLocation={
-            approximateWebLocation.isLoadingApproximateLocation
-          }
-          style={{ marginTop: spacing.sm }}
-        />
-        <AppMap
-          style={styles.mapPickerCanvas}
-          markers={mapViewMarkers}
-          draftPin={draftPin}
-          onMapPress={handleDraftMapPress}
-          userLocation={resolvedUserLocation}
-          showsUserLocation={Boolean(resolvedUserLocation)}
-        />
-        <Text style={styles.mapPickerHelperText}>
-          {draftCoordinates
-            ? `Selected: ${draftCoordinates.label}`
-            : 'Tap anywhere on the map to place your new location pin.'}
-        </Text>
       </AppModal>
     </>
   );
@@ -6009,6 +6029,29 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textMuted,
     marginBottom: spacing.md,
+  },
+  mapPickerOverlayWrap: {
+    flex: 1,
+  },
+  mapPickerOverlayBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+  },
+  mapPickerOverlayCenter: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  mapPickerOverlayCard: {
+    width: '100%',
+    maxWidth: layout.frameMaxWidth - 16,
+    alignSelf: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.modal,
   },
   selectedMarkerHeader: {
     flexDirection: 'row',
