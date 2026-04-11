@@ -1266,7 +1266,7 @@ export function CreatePostModal({
             onPress={handleDismiss}
           />
         }
-        title="New Post"
+        title="New Wishlist"
         right={
           <AppButton
             label="Share"
