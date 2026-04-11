@@ -25,6 +25,17 @@
     "assetBundlePatterns": [
       "src/assets/**/*"
     ],
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow Pawchio to use your location for walking routes, including when the screen is off.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
+    ],
     "extra": {
       "googleMapsConfigured": false,
       "eas": {

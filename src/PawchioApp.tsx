@@ -512,11 +512,26 @@ export default function PawchioApp() {
       );
 
       if (!result.ok) {
-        showAppNotice('Could not post', result.message);
-        return false;
-      }
+        const msg = result.message.toLowerCase();
+        const likelyOffline =
+          msg.includes('network') ||
+          msg.includes('fetch') ||
+          msg.includes('internet') ||
+          msg.includes('timeout') ||
+          msg.includes('failed to fetch');
 
-      postId = result.id;
+        if (!likelyOffline) {
+          showAppNotice('Could not post', result.message);
+          return false;
+        }
+
+        showAppNotice(
+          'Posted on this device',
+          'Could not reach the server, so this post was saved locally in your feed. It will sync when your connection is working again.',
+        );
+      } else {
+        postId = result.id;
+      }
     }
 
     const nextPost: Post = {

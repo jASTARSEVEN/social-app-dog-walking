@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -33,6 +34,7 @@ import {
   formatDistanceFromMeters,
   formatPaceFromMeters,
   getWebLocationRestrictionMessage,
+  isReliableLocationPoint,
   metersToDistance,
   metersToMiles,
 } from '../location';
@@ -40,6 +42,12 @@ import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
 import { colors, radius, spacing, typography } from '../theme';
 import { Coordinate, DistanceUnit, WalkHistoryEntry } from '../types';
 import { useGpsLocation } from '../useGpsLocation';
+import {
+  WALKING_LOCATION_TASK,
+  clearWalkingRouteBuffer,
+  readWalkingRouteBuffer,
+  seedWalkingRouteBuffer,
+} from '../walkingBackgroundTask';
 import {
   AppButton,
   AppModal,
@@ -120,7 +128,11 @@ export function EnhancedWalkingTracker({
     requestCurrentLocation,
     startWatching,
     stopWatching,
+    setCurrentLocation,
   } = useGpsLocation();
+  const walkClockStartMsRef = useRef<number | null>(null);
+  const accumulatedPausedMsRef = useRef(0);
+  const pauseBeganAtMsRef = useRef<number | null>(null);
   const [isTracking, setIsTracking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
@@ -329,66 +341,190 @@ export function EnhancedWalkingTracker({
       : `Average Pace Trend (min/${distanceUnit})`;
 
   useEffect(() => {
-    if (!isTracking || isPaused) return;
+    if (!isTracking) {
+      return;
+    }
 
-    const interval = setInterval(() => {
-      setCurrentDuration((value) => value + 1);
-    }, 1000);
+    const tick = () => {
+      const start = walkClockStartMsRef.current;
+      if (start == null) {
+        return;
+      }
+      const pausedTotal = accumulatedPausedMsRef.current;
+      const pauseBegin = pauseBeganAtMsRef.current;
+      const end = pauseBegin ?? Date.now();
+      setCurrentDuration(
+        Math.max(0, Math.floor((end - start - pausedTotal) / 1000)),
+      );
+    };
 
+    tick();
+    const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
   }, [isTracking, isPaused]);
 
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active' || !isTracking) {
+        return;
+      }
+      const start = walkClockStartMsRef.current;
+      if (start == null) {
+        return;
+      }
+      const pausedTotal = accumulatedPausedMsRef.current;
+      const pauseBegin = pauseBeganAtMsRef.current;
+      const end = pauseBegin ?? Date.now();
+      setCurrentDuration(
+        Math.max(0, Math.floor((end - start - pausedTotal) / 1000)),
+      );
+    });
+    return () => sub.remove();
+  }, [isTracking]);
+
+  useEffect(() => {
     if (!isTracking || isPaused) {
       stopWatching();
+      if (Platform.OS !== 'web') {
+        void Location.stopLocationUpdatesAsync(WALKING_LOCATION_TASK).catch(() => {});
+      }
       return;
     }
 
-    void startWatching({
-      filterReliablePoints: true,
-      onLocation: (nextLocation) => {
-        // Debug logging for live GPS updates during walks (web / native console).
-        // Helps verify raw location, accuracy, and derived stats.
-        // Safe to leave enabled in development; remove or gate behind a flag for production if noisy.
-        // eslint-disable-next-line no-console
-        console.log('WalkingTracker location update', {
-          coords: {
-            latitude: nextLocation.latitude,
-            longitude: nextLocation.longitude,
-          },
-          accuracy: nextLocation.accuracy,
-          speed: nextLocation.speed,
-          heading: nextLocation.heading,
-          timestamp: nextLocation.timestamp,
-        });
-
-        setCurrentAccuracy(nextLocation.accuracy ?? null);
-        setCurrentRoute((current) => {
-          const previous = current[current.length - 1];
-          if (previous?.timestamp && previous.timestamp === nextLocation.timestamp) {
-            return current;
-          }
-
-          const nextRoute = current.length === 0 ? [nextLocation] : [...current, nextLocation];
-          const nextDistance = calculateRouteDistanceMeters(nextRoute);
-          setCurrentDistanceMeters(nextDistance);
-
+    if (Platform.OS === 'web') {
+      void startWatching({
+        filterReliablePoints: true,
+        onLocation: (nextLocation) => {
           // eslint-disable-next-line no-console
-          console.log('WalkingTracker derived stats', {
-            routePoints: nextRoute.length,
-            distanceMeters: nextDistance,
-            distanceKm: nextDistance / 1000,
-            durationSeconds: currentDuration,
+          console.log('WalkingTracker location update', {
+            coords: {
+              latitude: nextLocation.latitude,
+              longitude: nextLocation.longitude,
+            },
+            accuracy: nextLocation.accuracy,
+            speed: nextLocation.speed,
+            heading: nextLocation.heading,
+            timestamp: nextLocation.timestamp,
           });
-          return nextRoute;
+
+          setCurrentAccuracy(nextLocation.accuracy ?? null);
+          setCurrentRoute((current) => {
+            const previous = current[current.length - 1];
+            if (previous?.timestamp && previous.timestamp === nextLocation.timestamp) {
+              return current;
+            }
+
+            const nextRoute =
+              current.length === 0 ? [nextLocation] : [...current, nextLocation];
+            const nextDistance = calculateRouteDistanceMeters(nextRoute);
+            setCurrentDistanceMeters(nextDistance);
+
+            // eslint-disable-next-line no-console
+            console.log('WalkingTracker derived stats', {
+              routePoints: nextRoute.length,
+              distanceMeters: nextDistance,
+              distanceKm: nextDistance / 1000,
+            });
+            return nextRoute;
+          });
+        },
+      });
+
+      return () => {
+        stopWatching();
+      };
+    }
+
+    let cancelled = false;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+
+    void (async () => {
+      try {
+        await Location.startLocationUpdatesAsync(WALKING_LOCATION_TASK, {
+          accuracy: Location.Accuracy.BestForNavigation,
+          distanceInterval: 5,
+          timeInterval: 2000,
+          activityType: Location.LocationActivityType.Fitness,
+          pausesUpdatesAutomatically: false,
+          showsBackgroundLocationIndicator: true,
+          foregroundService: {
+            notificationTitle: 'Walking Tracker active',
+            notificationBody: 'Pawchio is recording your GPS route in the background.',
+          },
         });
-      },
-    });
+      } catch {
+        if (!cancelled) {
+          void startWatching({
+            filterReliablePoints: true,
+            onLocation: (nextLocation) => {
+              setCurrentAccuracy(nextLocation.accuracy ?? null);
+              setCurrentRoute((current) => {
+                const previous = current[current.length - 1];
+                if (previous?.timestamp && previous.timestamp === nextLocation.timestamp) {
+                  return current;
+                }
+
+                const nextRoute =
+                  current.length === 0 ? [nextLocation] : [...current, nextLocation];
+                const nextDistance = calculateRouteDistanceMeters(nextRoute);
+                setCurrentDistanceMeters(nextDistance);
+                return nextRoute;
+              });
+              setCurrentLocation(nextLocation);
+            },
+          });
+        }
+        return;
+      }
+
+      const mergeBuffer = async () => {
+        if (cancelled) {
+          return;
+        }
+        const buffer = await readWalkingRouteBuffer();
+        if (!buffer.length) {
+          return;
+        }
+
+        const filtered: Coordinate[] = [];
+        for (const pt of buffer) {
+          const last = filtered[filtered.length - 1];
+          if (last?.timestamp === pt.timestamp) {
+            continue;
+          }
+          if (!isReliableLocationPoint(pt, last)) {
+            continue;
+          }
+          filtered.push(pt);
+        }
+
+        if (!filtered.length) {
+          return;
+        }
+
+        const nextDistance = calculateRouteDistanceMeters(filtered);
+        setCurrentRoute(filtered);
+        setCurrentDistanceMeters(nextDistance);
+        setCurrentAccuracy(filtered[filtered.length - 1]?.accuracy ?? null);
+        const last = filtered[filtered.length - 1];
+        if (last) {
+          setCurrentLocation(last);
+        }
+      };
+
+      pollTimer = setInterval(() => void mergeBuffer(), 500);
+      void mergeBuffer();
+    })();
 
     return () => {
+      cancelled = true;
+      if (pollTimer) {
+        clearInterval(pollTimer);
+      }
+      void Location.stopLocationUpdatesAsync(WALKING_LOCATION_TASK).catch(() => {});
       stopWatching();
     };
-  }, [isPaused, isTracking, startWatching, stopWatching]);
+  }, [isPaused, isTracking, setCurrentLocation, startWatching, stopWatching]);
 
   const currentCalories = useMemo(
     () => estimateCalories(currentDistanceMeters),
@@ -406,6 +542,21 @@ export function EnhancedWalkingTracker({
     )}`;
   }, [distanceUnit, walkHistory]);
 
+  const toggleWalkPause = useCallback(() => {
+    setIsPaused((wasPaused) => {
+      if (!wasPaused) {
+        pauseBeganAtMsRef.current = Date.now();
+      } else {
+        const b = pauseBeganAtMsRef.current;
+        if (b != null) {
+          accumulatedPausedMsRef.current += Date.now() - b;
+        }
+        pauseBeganAtMsRef.current = null;
+      }
+      return !wasPaused;
+    });
+  }, []);
+
   const handleStartWalk = async () => {
     const initialLocation = await requestCurrentLocation();
     if (!initialLocation) {
@@ -420,6 +571,16 @@ export function EnhancedWalkingTracker({
       return;
     }
 
+    walkClockStartMsRef.current = Date.now();
+    accumulatedPausedMsRef.current = 0;
+    pauseBeganAtMsRef.current = null;
+
+    if (Platform.OS !== 'web') {
+      await clearWalkingRouteBuffer();
+      await seedWalkingRouteBuffer([initialLocation]);
+      void Location.requestBackgroundPermissionsAsync();
+    }
+
     setIsTracking(true);
     setIsPaused(false);
     setShowShareDialog(false);
@@ -431,7 +592,15 @@ export function EnhancedWalkingTracker({
   };
 
   const handleStopWalk = () => {
+    walkClockStartMsRef.current = null;
+    accumulatedPausedMsRef.current = 0;
+    pauseBeganAtMsRef.current = null;
+
     stopWatching();
+    if (Platform.OS !== 'web') {
+      void Location.stopLocationUpdatesAsync(WALKING_LOCATION_TASK).catch(() => {});
+      void clearWalkingRouteBuffer();
+    }
     setIsTracking(false);
     setIsPaused(false);
     if (walkStartedAt && (currentDistanceMeters > 0 || currentDuration > 0)) {
@@ -601,7 +770,7 @@ export function EnhancedWalkingTracker({
                   }
                   fullWidth
                   style={{ flex: 1 }}
-                  onPress={() => setIsPaused((value) => !value)}
+                  onPress={toggleWalkPause}
                 />
                 <AppButton
                   label="Finish"

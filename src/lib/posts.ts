@@ -32,25 +32,31 @@ export async function insertPostToSupabase(
     return { ok: false, message: 'You need to be signed in to post.' };
   }
 
-  const { data, error } = await supabase
-    .from('posts')
-    .insert({
-      user_id: userId,
-      caption: payload.caption,
-      image_url: payload.image,
-      pet_name: payload.petName,
-    })
-    .select('id')
-    .single();
+  try {
+    const { data, error } = await supabase
+      .from('posts')
+      .insert({
+        user_id: userId,
+        caption: payload.caption,
+        image_url: payload.image,
+        pet_name: payload.petName,
+      })
+      .select('id')
+      .single();
 
-  if (error) {
-    return {
-      ok: false,
-      message: error.message ?? 'Could not save your post.',
-    };
+    if (error) {
+      return {
+        ok: false,
+        message: error.message ?? 'Could not save your post.',
+      };
+    }
+
+    return { ok: true, id: data.id as string };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Could not reach the server to save your post.';
+    return { ok: false, message };
   }
-
-  return { ok: true, id: data.id as string };
 }
 
 export type DeletePostResult =
