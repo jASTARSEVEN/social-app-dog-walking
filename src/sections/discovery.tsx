@@ -1073,7 +1073,7 @@ export function FindPage({
 
       setIsLoadingDiscovery(true);
       try {
-        const result = await fetchPublishedCommunityDiscoveryFromSupabase();
+        const result = await fetchPublishedCommunityDiscoveryFromSupabase(authUserId);
         if (cancelled) return;
 
         if (result.ok) {

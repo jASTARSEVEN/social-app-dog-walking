@@ -15,6 +15,13 @@ import {
   resolveSupabaseAuthUserId,
   supabase,
 } from './lib/supabase';
+import {
+  blockUserInSupabase,
+  fetchBlockedUsernamesFromSupabase,
+  isBlockedRelationship,
+  moderateUserText,
+  unblockUserInSupabase,
+} from './lib/moderation';
 
 const WALK_HISTORY_KEY = 'pawchio_walk_history';
 const WALK_DISTANCE_UNIT_KEY = 'pawchio_walk_distance_unit';
@@ -690,11 +697,17 @@ export async function appendNotification(
   return next;
 }
 
-export async function loadBlockedUsernames(): Promise<string[]> {
+export async function loadBlockedUsernames(authUserId?: string | null): Promise<string[]> {
   const current = await readJson<string[]>(BLOCKED_USERNAMES_KEY, []);
-  const normalized = Array.from(
+  const normalizedLocal = Array.from(
     new Set(current.map((username) => normalizeUsername(username)).filter(Boolean)),
   );
+  let normalized = normalizedLocal;
+
+  if (isSupabaseConfigured) {
+    const remote = await fetchBlockedUsernamesFromSupabase(authUserId);
+    normalized = Array.from(new Set([...normalizedLocal, ...remote]));
+  }
 
   if (
     normalized.length !== current.length ||
@@ -709,23 +722,35 @@ export async function loadBlockedUsernames(): Promise<string[]> {
   return normalized;
 }
 
-export async function blockUsername(username: string): Promise<string[]> {
+export async function blockUsername(
+  username: string,
+  authUserId?: string | null,
+): Promise<string[]> {
   const normalized = normalizeUsername(username);
-  if (!normalized) return loadBlockedUsernames();
+  if (!normalized) return loadBlockedUsernames(authUserId);
 
-  const current = await loadBlockedUsernames();
+  const current = await loadBlockedUsernames(authUserId);
   const next = Array.from(new Set([...current, normalized]));
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
+  if (isSupabaseConfigured) {
+    void blockUserInSupabase(normalized, { authUserId }).catch(() => {});
+  }
   return next;
 }
 
-export async function unblockUsername(username: string): Promise<string[]> {
+export async function unblockUsername(
+  username: string,
+  authUserId?: string | null,
+): Promise<string[]> {
   const normalized = normalizeUsername(username);
-  if (!normalized) return loadBlockedUsernames();
+  if (!normalized) return loadBlockedUsernames(authUserId);
 
-  const current = await loadBlockedUsernames();
+  const current = await loadBlockedUsernames(authUserId);
   const next = current.filter((u) => u !== normalized);
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
+  if (isSupabaseConfigured) {
+    void unblockUserInSupabase(normalized, authUserId).catch(() => {});
+  }
   return next;
 }
 
@@ -749,7 +774,16 @@ export async function loadBuddyChatMessages(
   }
 
   try {
-    return await fetchBuddyChatMessagesFromSupabase(authUserId);
+    const [messages, blocked] = await Promise.all([
+      fetchBuddyChatMessagesFromSupabase(authUserId),
+      loadBlockedUsernames(authUserId),
+    ]);
+    const blockedSet = new Set(blocked);
+    return messages.filter((message) => {
+      const from = normalizeUsername(message.fromUsername);
+      const to = normalizeUsername(message.toUsername);
+      return !blockedSet.has(from) && !blockedSet.has(to);
+    });
   } catch {
     return [];
   }
@@ -887,8 +921,15 @@ async function insertBuddyChatMessageToSupabase(
 
   const senderUsername = normalizeUsername(message.fromUsername);
   const recipientUsername = normalizeUsername(message.toUsername);
+  const moderationCheck = moderateUserText(message.body);
+  if (!moderationCheck.ok) {
+    return false;
+  }
 
   if (!senderUsername || !recipientUsername) {
+    return false;
+  }
+  if (await isBlockedRelationship(recipientUsername, authUserId)) {
     return false;
   }
 

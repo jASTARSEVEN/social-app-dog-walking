@@ -37,6 +37,7 @@ import {
   LaunchSplashScreen,
   LoginScreen,
   SignupScreen,
+  TermsAgreementScreen,
   SplashScreen,
 } from './sections/auth';
 import { BottomNav, CreatePostModal, HomeFeed } from './sections/feed';
@@ -55,8 +56,9 @@ import {
   SearchTab,
 } from './sections/discovery';
 import { EnhancedWalkingTracker } from './sections/walking';
+import { acceptCurrentTerms, hasAcceptedCurrentTerms } from './lib/moderation';
 
-type EntryStage = 'splash' | 'login' | 'signup' | 'app';
+type EntryStage = 'splash' | 'login' | 'signup' | 'terms' | 'app';
 const HAS_SEEN_LAUNCH_SPLASH_KEY = 'pawchio_has_seen_launch_splash';
 const AUTH_SESSION_KEY = 'pawchio_auth_session';
 const AUTH_REMEMBER_ME_KEY = 'pawchio_auth_remember_me';
@@ -117,7 +119,19 @@ export default function PawchioApp() {
   const [environmentStyle, setEnvironmentStyle] = useState<EnvironmentStyle>(
     DEFAULT_ENVIRONMENT_STYLE,
   );
+  const [isAcceptingTerms, setIsAcceptingTerms] = useState(false);
   const chatBadgeRefreshSeqRef = useRef(0);
+
+  const resolvePostAuthEntryStage = useCallback(
+    async (authUserId: string | null): Promise<EntryStage> => {
+      if (!isSupabaseConfigured) {
+        return 'app';
+      }
+      const accepted = await hasAcceptedCurrentTerms(authUserId);
+      return accepted ? 'app' : 'terms';
+    },
+    [],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -211,7 +225,7 @@ export default function PawchioApp() {
               setUserProfile(profile);
               setSupabaseAuthUserId(session.user.id);
               nextPersist = true;
-              nextStage = 'app';
+              nextStage = await resolvePostAuthEntryStage(session.user.id);
               try {
                 await AsyncStorage.setItem(AUTH_REMEMBER_ME_KEY, 'true');
                 await AsyncStorage.setItem(
@@ -282,7 +296,7 @@ export default function PawchioApp() {
         clearTimeout(splashTimeout);
       }
     };
-  }, []);
+  }, [resolvePostAuthEntryStage]);
 
   useEffect(() => {
     void AsyncStorage.setItem(APP_ENVIRONMENT_STYLE_KEY, environmentStyle);
@@ -662,6 +676,7 @@ export default function PawchioApp() {
   };
 
   const handleLogout = () => {
+    setIsAcceptingTerms(false);
     void clearStoredSession();
     void saveRememberMeSetting(false);
     void signOutSupabaseLocally();
@@ -929,7 +944,10 @@ export default function PawchioApp() {
               } else {
                 void clearStoredSession();
               }
-              setEntryStage('app');
+              void (async () => {
+                const nextStage = await resolvePostAuthEntryStage(authUserId);
+                setEntryStage(nextStage);
+              })();
             }}
             onShowSignup={() => setEntryStage('signup')}
           />
@@ -944,9 +962,33 @@ export default function PawchioApp() {
               setPersistAuthSession(true);
               void saveRememberMeSetting(true);
               void saveStoredSession(profile);
-              setEntryStage('app');
+              setEntryStage('terms');
             }}
             onShowLogin={() => setEntryStage('login')}
+          />
+        );
+      case 'terms':
+        return (
+          <TermsAgreementScreen
+            isSubmitting={isAcceptingTerms}
+            onSignOut={handleLogout}
+            onAccept={() => {
+              if (isAcceptingTerms) {
+                return;
+              }
+              setIsAcceptingTerms(true);
+              void (async () => {
+                const result = await acceptCurrentTerms(
+                  supabaseAuthUserId ?? undefined,
+                );
+                setIsAcceptingTerms(false);
+                if (!result.ok) {
+                  showAppNotice('Could not continue', result.message);
+                  return;
+                }
+                setEntryStage('app');
+              })();
+            }}
           />
         );
       case 'app':

@@ -5,6 +5,8 @@ import {
   resolveSupabaseAuthUserId,
   supabase,
 } from './supabase';
+import { fetchBlockedUsernamesFromSupabase, moderateUserText } from './moderation';
+import { normalizeUsername } from '../username';
 
 type GroupMsgRow = {
   id: string;
@@ -71,7 +73,10 @@ async function fetchActivityGroupMessagesDirect(
     return [];
   }
 
-  return ((data ?? []) as GroupMsgRow[]).map(rowToMessage);
+  const blockedSet = new Set(await fetchBlockedUsernamesFromSupabase(authUserId));
+  return ((data ?? []) as GroupMsgRow[])
+    .map(rowToMessage)
+    .filter((message) => !blockedSet.has(normalizeUsername(message.fromUsername)));
 }
 
 export async function fetchActivityGroupMessages(
@@ -107,7 +112,10 @@ export async function fetchActivityGroupMessages(
     return [];
   }
 
-  return (data as GroupMsgRow[]).map(rowToMessage);
+  const blockedSet = new Set(await fetchBlockedUsernamesFromSupabase(authUserId));
+  return (data as GroupMsgRow[])
+    .map(rowToMessage)
+    .filter((message) => !blockedSet.has(normalizeUsername(message.fromUsername)));
 }
 
 export async function appendActivityGroupMessage(
@@ -125,6 +133,10 @@ export async function appendActivityGroupMessage(
 
   const activityId = message.activityId.trim();
   const body = message.body.trim();
+  const moderationCheck = moderateUserText(body);
+  if (!moderationCheck.ok) {
+    return false;
+  }
   if (!activityId || !body) {
     return false;
   }

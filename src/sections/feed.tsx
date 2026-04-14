@@ -46,6 +46,7 @@ import {
   loadBlockedUsernames,
   loadWalkHistory,
 } from '../localPersistence';
+import { reportAndBlockUser } from '../lib/moderation';
 import { badgeProgress } from '../constants/profileBadges';
 import { Post, PostCommentItem } from '../types';
 import { colors, layout, platform, radius, shadows, spacing, typography } from '../theme';
@@ -155,7 +156,7 @@ export function HomeFeed({
     void (async () => {
       const [history, blocked] = await Promise.all([
         loadWalkHistory({ authUserId: viewerAuthUserId }),
-        loadBlockedUsernames(),
+        loadBlockedUsernames(viewerAuthUserId),
       ]);
       if (cancelled) return;
 
@@ -432,6 +433,7 @@ function PostCard({
   const [commentText, setCommentText] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingPost, setIsDeletingPost] = useState(false);
+  const [isReportingPost, setIsReportingPost] = useState(false);
   const [commentEntries, setCommentEntries] = useState<PostCommentItem[]>(() =>
     post.commentList !== undefined
       ? post.commentList.map((c) => ({ ...c }))
@@ -826,19 +828,39 @@ function PostCard({
               ) : null}
               {!isOwnPost ? (
                 <AppButton
-                  label="Report post"
+                  label={isReportingPost ? 'Reporting...' : 'Report post'}
                   variant="danger"
                   fullWidth
+                  disabled={isReportingPost}
                   onPress={() => {
                     void (async () => {
-                      await blockUsername(post.username);
-                      onReportPostAuthor?.(post.username);
-                      showAppNotice(
-                        'Report submitted',
-                        `${post.username}'s post has been flagged for review and hidden from your feed.`,
+                      if (isReportingPost) {
+                        return;
+                      }
+                      setIsReportingPost(true);
+                      const result = await reportAndBlockUser(
+                        {
+                          blockedUsername: post.username,
+                          reportedUserId: post.authorUserId,
+                          contentType: 'feed_post',
+                          contentId: post.id,
+                          reason: 'Objectionable content',
+                          details: `Reported from feed post by ${post.username}.`,
+                        },
+                        viewerAuthUserId,
                       );
+                      if (!result.ok) {
+                        showAppNotice('Could not submit report', result.message);
+                        setIsReportingPost(false);
+                        return;
+                      }
+
+                      await blockUsername(post.username, viewerAuthUserId);
+                      onReportPostAuthor?.(post.username);
+                      setIsReportingPost(false);
+                      setShowOptions(false);
+                      showAppNotice('Report submitted', `${post.username} has been blocked and flagged for review.`);
                     })();
-                    setShowOptions(false);
                   }}
                 />
               ) : null}

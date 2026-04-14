@@ -4,6 +4,8 @@ import {
   resolveSupabaseAuthUserId,
   supabase,
 } from './supabase';
+import { fetchBlockedUsernamesFromSupabase, moderateUserText } from './moderation';
+import { normalizeUsername } from '../username';
 
 export type CommunityPostKind = 'activity' | 'buddy';
 export type CommunityActivityStatus = 'draft' | 'published';
@@ -220,6 +222,19 @@ export async function insertCommunityDiscoveryPostToSupabase(
   payload: UpsertCommunityActivityPayload,
   authUserId?: string | null,
 ): Promise<InsertActivityResult> {
+  const moderationCandidates = [
+    payload.title,
+    payload.description ?? '',
+    payload.locationText,
+    payload.petRequirements ?? '',
+  ];
+  for (const field of moderationCandidates) {
+    const moderationCheck = moderateUserText(field);
+    if (!moderationCheck.ok) {
+      return moderationCheck;
+    }
+  }
+
   if (!isSupabaseConfigured) {
     return { ok: false, message: 'Supabase is not configured.' };
   }
@@ -265,8 +280,9 @@ export async function insertCommunityDiscoveryPostToSupabase(
 
 export async function insertCommunityActivityToSupabase(
   payload: UpsertCommunityActivityPayload,
+  authUserId?: string | null,
 ): Promise<InsertActivityResult> {
-  return insertCommunityDiscoveryPostToSupabase(payload);
+  return insertCommunityDiscoveryPostToSupabase(payload, authUserId);
 }
 
 export async function deleteCommunityDiscoveryPostFromSupabase(
@@ -310,7 +326,9 @@ export type FetchDiscoveryResult =
 /** Cap rows and avoid `users.pets` (JSONB) in the embed — it duplicates huge blobs per post and can yield 10MB+ responses. */
 const COMMUNITY_DISCOVERY_FETCH_LIMIT = 250;
 
-export async function fetchPublishedCommunityDiscoveryFromSupabase(): Promise<FetchDiscoveryResult> {
+export async function fetchPublishedCommunityDiscoveryFromSupabase(
+  authUserId?: string | null,
+): Promise<FetchDiscoveryResult> {
   if (!isSupabaseConfigured) {
     return { ok: true, activityItems: [], buddyPosts: [] };
   }
@@ -353,10 +371,17 @@ export async function fetchPublishedCommunityDiscoveryFromSupabase(): Promise<Fe
   }
 
   const rows = (data ?? []) as ActivityRowWithAuthor[];
-  const activityItems = rows
+  const blockedSet = new Set(
+    (await fetchBlockedUsernamesFromSupabase(authUserId)).map((u) => normalizeUsername(u)),
+  );
+  const visibleRows = rows.filter((row) => {
+    const author = authorFromRow(row);
+    return !blockedSet.has(normalizeUsername(author.username));
+  });
+  const activityItems = visibleRows
     .filter((row) => row.kind === 'activity')
     .map(mapActivityRowToItem);
-  const buddyPosts = rows
+  const buddyPosts = visibleRows
     .filter((row) => row.kind === 'buddy')
     .map(mapBuddyRowToPost);
   return { ok: true, activityItems, buddyPosts };
@@ -366,8 +391,10 @@ export type FetchActivitiesResult =
   | { ok: true; items: ActivityItem[] }
   | { ok: false; message: string };
 
-export async function fetchPublishedCommunityActivitiesFromSupabase(): Promise<FetchActivitiesResult> {
-  const result = await fetchPublishedCommunityDiscoveryFromSupabase();
+export async function fetchPublishedCommunityActivitiesFromSupabase(
+  authUserId?: string | null,
+): Promise<FetchActivitiesResult> {
+  const result = await fetchPublishedCommunityDiscoveryFromSupabase(authUserId);
   if (!result.ok) {
     return result;
   }

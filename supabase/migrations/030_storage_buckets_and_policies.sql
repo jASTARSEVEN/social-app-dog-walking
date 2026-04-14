@@ -9,7 +9,8 @@ insert into storage.buckets (id, name, public)
 values ('posts', 'posts', true)
 on conflict (id) do update set public = excluded.public;
 
-alter table storage.objects enable row level security;
+-- `storage.objects` is managed by Supabase Storage and already has RLS enabled
+-- in hosted projects. Avoid altering table settings here to prevent owner errors.
 
 -- Public read (bucket is public anyway, but keep explicit policy).
 drop policy if exists "Public read avatars" on storage.objects;

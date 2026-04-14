@@ -15,6 +15,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  Linking,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -826,6 +827,67 @@ export function SignupScreen({
   );
 }
 
+export function TermsAgreementScreen({
+  onAccept,
+  onSignOut,
+  isSubmitting = false,
+}: {
+  onAccept: () => void;
+  onSignOut: () => void;
+  isSubmitting?: boolean;
+}) {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 360;
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.authContent, isCompact && styles.authContentCompact]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.authHero}>
+        <View style={styles.authBadge}>
+          <Image source={BRAND_LOGO_IMAGE} resizeMode="cover" style={styles.authBadgeLogo} />
+        </View>
+        <Text style={[styles.authTitle, isCompact && styles.authTitleCompact]}>
+          Terms of Use
+        </Text>
+        <Text style={styles.authSubtitle}>
+          Review and accept Pawchio&apos;s Terms of Use and Community Safety Policy
+          before accessing community content.
+        </Text>
+      </View>
+
+      <Card style={styles.formCard}>
+        <Text style={styles.formHeroTitle}>Community safety agreement</Text>
+        <Text style={styles.dialogSubtitle}>
+          By continuing, you agree not to post abusive, hateful, sexual, violent,
+          or illegal content. Reports and blocks are reviewed by moderators within 24
+          hours, and violating accounts can be removed.
+        </Text>  
+
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Sign out"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={onSignOut}
+            disabled={isSubmitting}
+          />
+          <AppButton
+            label={isSubmitting ? 'Saving...' : 'I agree'}
+            fullWidth
+            style={{ flex: 1 }}
+            onPress={onAccept}
+            disabled={isSubmitting}
+          />
+        </View>
+      </Card>
+    </ScrollView>
+  );
+}
+
 function AuthFormLayout({
   onBack,
   title,
@@ -1626,6 +1688,12 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textMuted,
   },
+  dialogSubtitle: {
+    ...typography.body,
+    color: colors.textMuted,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
+  },
   errorCard: {
     borderWidth: 1,
     borderColor: '#FCA5A5',
@@ -1656,5 +1724,18 @@ const styles = StyleSheet.create({
   formFooterLink: {
     ...typography.bodyStrong,
     color: colors.primary,
+  },
+  dialogButtonRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  termsLinkRow: {
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.primarySoft,
   },
 });

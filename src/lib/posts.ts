@@ -4,6 +4,7 @@ import {
   resolveSupabaseAuthUserId,
   supabase,
 } from './supabase';
+import { moderateUserText } from './moderation';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,11 @@ export async function insertPostToSupabase(
   payload: CreatePostPayload,
   authUserId?: string | null,
 ): Promise<InsertPostResult> {
+  const moderationCheck = moderateUserText(payload.caption);
+  if (!moderationCheck.ok) {
+    return moderationCheck;
+  }
+
   const userId = await resolveSupabaseAuthUserId(authUserId);
 
   if (!userId) {
@@ -358,6 +364,11 @@ export async function appendPostCommentToSupabase(
   body: string,
   authUserId?: string | null,
 ): Promise<AppendPostCommentResult> {
+  const moderationCheck = moderateUserText(body);
+  if (!moderationCheck.ok) {
+    return moderationCheck;
+  }
+
   if (!isSupabaseConfigured || !isPersistedPostId(postId)) {
     return { ok: true };
   }
