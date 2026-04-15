@@ -31,7 +31,12 @@ import {
   Trophy,
   Trash2,
 } from 'lucide-react-native';
-import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
+import {
+  copyTextToClipboard,
+  shareContent,
+  showAppNotice,
+} from '../actions';
+import { validateUserGeneratedText } from '../lib/textSafety';
 import {
   isSupabaseConfigured,
   signOutSupabaseLocally,
@@ -47,6 +52,7 @@ import {
   Badge,
   Card,
   AppHeader,
+  InputField,
   LoadingStateCard,
   ProgressBar,
   ScreenScrollView,
@@ -464,6 +470,8 @@ export function ViewOtherProfile({
   onBack,
   isFollowing = false,
   authUserId,
+  onBlockAndReportUser,
+  onFlagUser,
 }: {
   profile: UserProfile;
   userPosts: Post[];
@@ -471,6 +479,8 @@ export function ViewOtherProfile({
   onBack?: () => void;
   isFollowing?: boolean;
   authUserId?: string | null;
+  onBlockAndReportUser?: (username: string) => void | Promise<void>;
+  onFlagUser?: (username: string, notes: string) => void | Promise<void>;
 }) {
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged'>('posts');
   const [following, setFollowing] = useState(isFollowing);
@@ -483,6 +493,9 @@ export function ViewOtherProfile({
   const [viewerLifetimeDistanceKm, setViewerLifetimeDistanceKm] = useState(0);
   const [message, setMessage] = useState('');
   const [showMessageComposer, setShowMessageComposer] = useState(false);
+  const [showFlagProfileModal, setShowFlagProfileModal] = useState(false);
+  const [flagProfileNotes, setFlagProfileNotes] = useState('');
+  const [flagProfileBusy, setFlagProfileBusy] = useState(false);
 
   useEffect(() => {
     setTableStats({
@@ -551,14 +564,18 @@ export function ViewOtherProfile({
   };
 
   const handleSendMessage = () => {
-    const nextMessage = message.trim();
-    if (!nextMessage) {
-      showAppNotice('Write a message', `Say hello to ${profile.username} first.`);
+    const check = validateUserGeneratedText(message, 'profile_message');
+    if (!check.ok) {
+      showAppNotice('Cannot send', check.message);
       return;
     }
 
     setMessage('');
     setShowMessageComposer(false);
+    showAppNotice(
+      'Message ready',
+      'Use the Chat tab to send direct messages to buddies you have matched with.',
+    );
   };
 
   return (
@@ -631,6 +648,37 @@ export function ViewOtherProfile({
             />
           </View>
 
+          {onBlockAndReportUser || onFlagUser ? (
+            <Card style={styles.safetyCard}>
+              <Text style={styles.safetyCardTitle}>Safety</Text>
+              <Text style={styles.safetyCardBody}>
+                Flag abusive profiles or block someone to remove them from your feed and chats. Blocks
+                notify Pawchio for review.
+              </Text>
+              <View style={styles.safetyCardActions}>
+                {onFlagUser ? (
+                  <AppButton
+                    label="Flag profile"
+                    variant="outline"
+                    fullWidth
+                    onPress={() => {
+                      setFlagProfileNotes('');
+                      setShowFlagProfileModal(true);
+                    }}
+                  />
+                ) : null}
+                {onBlockAndReportUser ? (
+                  <AppButton
+                    label="Block user"
+                    variant="danger"
+                    fullWidth
+                    onPress={() => void onBlockAndReportUser(profile.username)}
+                  />
+                ) : null}
+              </View>
+            </Card>
+          ) : null}
+
           <WalkingStatsProfile lifetimeDistance={viewerLifetimeDistanceKm} petName="Buddy" />
 
           <View style={styles.petsSection}>
@@ -668,6 +716,63 @@ export function ViewOtherProfile({
           )}
         </View>
       </ScreenScrollView>
+
+      <AppModal
+        visible={showFlagProfileModal}
+        onClose={() => {
+          if (!flagProfileBusy) {
+            setShowFlagProfileModal(false);
+            setFlagProfileNotes('');
+          }
+        }}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Flag profile</Text>
+        <Text style={styles.dialogSubtitle}>
+          Optional details help moderators review within 24 hours.
+        </Text>
+        <InputField
+          value={flagProfileNotes}
+          onChangeText={setFlagProfileNotes}
+          placeholder="What should we review?"
+          multiline
+          numberOfLines={3}
+        />
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Cancel"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={flagProfileBusy}
+            onPress={() => {
+              setShowFlagProfileModal(false);
+              setFlagProfileNotes('');
+            }}
+          />
+          <AppButton
+            label={flagProfileBusy ? 'Sending…' : 'Submit report'}
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={flagProfileBusy || !onFlagUser}
+            onPress={() => {
+              if (!onFlagUser) {
+                return;
+              }
+              void (async () => {
+                setFlagProfileBusy(true);
+                try {
+                  await onFlagUser(profile.username, flagProfileNotes);
+                  setShowFlagProfileModal(false);
+                  setFlagProfileNotes('');
+                } finally {
+                  setFlagProfileBusy(false);
+                }
+              })();
+            }}
+          />
+        </View>
+      </AppModal>
 
       <AppModal
         visible={showMessageComposer}
@@ -1700,6 +1805,22 @@ const styles = StyleSheet.create({
   profileActions: {
     flexDirection: 'row',
     gap: spacing.sm,
+  },
+  safetyCard: {
+    gap: spacing.sm,
+    padding: spacing.lg,
+  },
+  safetyCardTitle: {
+    ...typography.bodyStrong,
+    color: colors.text,
+  },
+  safetyCardBody: {
+    ...typography.caption,
+    color: colors.gray700,
+  },
+  safetyCardActions: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
   petsSection: {
     gap: spacing.md,

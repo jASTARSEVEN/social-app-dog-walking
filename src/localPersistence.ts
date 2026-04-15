@@ -28,6 +28,24 @@ const BUDDY_LIKE_CONTACTS_KEY = 'pawchio_buddy_like_contacts_v1';
 const NOTIFICATIONS_KEY = 'pawchio_notifications';
 const READ_CHAT_NOTIFICATION_IDS_KEY = 'pawchio_read_chat_notification_ids';
 const BLOCKED_USERNAMES_KEY = 'pawchio_blocked_usernames';
+
+type BlockedUsernamesListener = () => void;
+const blockedUsernamesListeners = new Set<BlockedUsernamesListener>();
+
+export function subscribeBlockedUsernamesChanges(
+  listener: BlockedUsernamesListener,
+): () => void {
+  blockedUsernamesListeners.add(listener);
+  return () => {
+    blockedUsernamesListeners.delete(listener);
+  };
+}
+
+function emitBlockedUsernamesChanges() {
+  for (const listener of blockedUsernamesListeners) {
+    listener();
+  }
+}
 const SWIPE_PASSED_POST_IDS_KEY = 'pawchio_swipe_passed_post_ids';
 const SWIPE_LIKED_POST_IDS_KEY = 'pawchio_swipe_liked_post_ids';
 const SWIPE_MATCHES_KEY = 'pawchio_swipe_matches';
@@ -690,26 +708,35 @@ export async function appendNotification(
 }
 
 export async function loadBlockedUsernames(): Promise<string[]> {
-  return readJson<string[]>(BLOCKED_USERNAMES_KEY, []);
+  const raw = await readJson<string[]>(BLOCKED_USERNAMES_KEY, []);
+  return Array.from(
+    new Set(
+      raw
+        .map((username) => username.trim().toLowerCase())
+        .filter((username) => Boolean(username)),
+    ),
+  );
 }
 
 export async function blockUsername(username: string): Promise<string[]> {
-  const trimmed = username.trim();
+  const trimmed = username.trim().toLowerCase();
   if (!trimmed) return loadBlockedUsernames();
 
   const current = await loadBlockedUsernames();
   const next = Array.from(new Set([...current, trimmed]));
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
+  emitBlockedUsernamesChanges();
   return next;
 }
 
 export async function unblockUsername(username: string): Promise<string[]> {
-  const trimmed = username.trim();
-  if (!trimmed) return loadBlockedUsernames();
+  const key = username.trim().toLowerCase();
+  if (!key) return loadBlockedUsernames();
 
   const current = await loadBlockedUsernames();
-  const next = current.filter((u) => u !== trimmed);
+  const next = current.filter((u) => u !== key);
   await AsyncStorage.setItem(BLOCKED_USERNAMES_KEY, JSON.stringify(next));
+  emitBlockedUsernamesChanges();
   return next;
 }
 

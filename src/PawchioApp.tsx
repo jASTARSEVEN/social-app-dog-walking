@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { showAppNotice } from './actions';
+import { confirmAppAction, showAppNotice } from './actions';
 import {
   createEmptyUserProfile,
   createFallbackPublicProfile,
@@ -14,11 +14,13 @@ import {
   publicUserRowToProfile,
   type PublicUserRow,
 } from './lib/authProfile';
+import { submitContentReport } from './lib/contentReports';
 import {
   deletePostFromSupabase,
   fetchPostsFromSupabase,
   insertPostToSupabase,
 } from './lib/posts';
+import { validateUserGeneratedText } from './lib/textSafety';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   loadNotifications,
@@ -27,6 +29,7 @@ import {
   markChatNotificationsReadByActivityId,
   subscribeNotificationChanges,
 } from './localPersistence';
+import { blockUsername } from './localPersistence';
 import { AppTab, BottomTab, Post, UserProfile } from './types';
 import { colors } from './theme';
 import { AppRoot } from './ui';
@@ -52,6 +55,7 @@ import {
   SearchTab,
 } from './sections/discovery';
 import { EnhancedWalkingTracker } from './sections/walking';
+import { loadUgcEulaAccepted, UgcTermsGate } from './sections/UgcTermsGate';
 
 type EntryStage = 'splash' | 'login' | 'signup' | 'app';
 const HAS_SEEN_LAUNCH_SPLASH_KEY = 'pawchio_has_seen_launch_splash';
@@ -114,6 +118,8 @@ export default function PawchioApp() {
     string[]
   >([]);
   const chatBadgeRefreshSeqRef = useRef(0);
+  const [ugcEulaChecked, setUgcEulaChecked] = useState(false);
+  const [ugcEulaAccepted, setUgcEulaAccepted] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -277,6 +283,27 @@ export default function PawchioApp() {
     return () => {
       cancelled = true;
       subscription.unsubscribe();
+    };
+  }, [entryStage]);
+
+  useEffect(() => {
+    if (entryStage !== 'app') {
+      setUgcEulaChecked(false);
+      setUgcEulaAccepted(false);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      const accepted = await loadUgcEulaAccepted();
+      if (!cancelled) {
+        setUgcEulaAccepted(accepted);
+        setUgcEulaChecked(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
     };
   }, [entryStage]);
 
@@ -507,6 +534,12 @@ export default function PawchioApp() {
     caption: string;
     image?: string;
   }): Promise<boolean> => {
+    const captionCheck = validateUserGeneratedText(caption, 'caption');
+    if (!captionCheck.ok) {
+      showAppNotice('Cannot post', captionCheck.message);
+      return false;
+    }
+
     const resolvedImage =
       image ?? userProfile.pets[0]?.image ?? userProfile.avatar;
     const petName = userProfile.pets[0]?.name || 'Buddy';
@@ -518,7 +551,7 @@ export default function PawchioApp() {
       newPostAuthorUserId = supabaseAuthUserId;
       const result = await insertPostToSupabase(
         {
-          caption,
+          caption: captionCheck.text,
           image: resolvedImage,
           petName,
         },
@@ -555,7 +588,7 @@ export default function PawchioApp() {
       userAvatar: userProfile.avatar,
       petName,
       image: resolvedImage,
-      caption,
+      caption: captionCheck.text,
       likes: 0,
       comments: 0,
       ...(isSupabaseConfigured ? { commentList: [] } : {}),
@@ -690,6 +723,57 @@ export default function PawchioApp() {
     })();
   };
 
+  const handleSafetyBlockProfile = useCallback(
+    async (username: string) => {
+      const peer = username.trim();
+      if (!peer) return;
+
+      const confirmed = await confirmAppAction({
+        title: 'Block this user?',
+        message:
+          `${peer} will be hidden from your feed and chats, and we will be notified to review their account.`,
+        confirmLabel: 'Block',
+        destructive: true,
+      });
+      if (!confirmed) return;
+
+      await blockUsername(peer);
+      const report = await submitContentReport({
+        kind: 'user_block',
+        reportedUsername: peer,
+        notes: 'User chose Block from another profile.',
+        authUserId: supabaseAuthUserId,
+      });
+      setViewingProfile(null);
+      if (!report.ok) {
+        showAppNotice('Blocked', `${peer} is hidden on this device. ${report.message}`);
+        return;
+      }
+      showAppNotice('Blocked', `${peer} is hidden and our team was notified for review.`);
+    },
+    [supabaseAuthUserId],
+  );
+
+  const handleSafetyFlagProfile = useCallback(
+    async (username: string, notes: string) => {
+      const peer = username.trim();
+      if (!peer) return;
+
+      const report = await submitContentReport({
+        kind: 'user_profile',
+        reportedUsername: peer,
+        notes: notes.trim() || 'Profile reported from Pawchio.',
+        authUserId: supabaseAuthUserId,
+      });
+      if (!report.ok) {
+        showAppNotice('Could not send report', report.message);
+        return;
+      }
+      showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+    },
+    [supabaseAuthUserId],
+  );
+
   const mediaOptions = useMemo(
     () =>
       uniqueImageUris([
@@ -727,6 +811,18 @@ export default function PawchioApp() {
   }, []);
 
   const renderAppContent = () => {
+    if (!ugcEulaChecked) {
+      return <LaunchSplashScreen />;
+    }
+
+    if (!ugcEulaAccepted) {
+      return (
+        <View style={styles.app}>
+          <UgcTermsGate onAccepted={() => setUgcEulaAccepted(true)} />
+        </View>
+      );
+    }
+
     if (showWalkingTracker) {
       return (
         <EnhancedWalkingTracker
@@ -759,6 +855,8 @@ export default function PawchioApp() {
           onBack={() => setViewingProfile(null)}
           isFollowing={false}
           authUserId={supabaseAuthUserId}
+          onBlockAndReportUser={handleSafetyBlockProfile}
+          onFlagUser={handleSafetyFlagProfile}
         />
       );
     }
@@ -818,6 +916,8 @@ export default function PawchioApp() {
             posts={feedPosts}
             isLoadingPosts={feedPostsLoading}
             onBack={() => setActiveTab('home')}
+            viewerAuthUserId={supabaseAuthUserId}
+            viewerUsername={userProfile.username}
           />
         );
       case 'notifications':
@@ -908,7 +1008,7 @@ export default function PawchioApp() {
     <AppRoot>
       <StatusBar style="dark" />
       <View style={styles.app}>
-        {entryStage === 'app' ? (
+        {entryStage === 'app' && ugcEulaChecked && ugcEulaAccepted ? (
           <>
             <BuddyChatNotificationBridge
               viewerUsername={userProfile.username}
@@ -928,7 +1028,7 @@ export default function PawchioApp() {
           renderEntryContent()
         )}
       </View>
-      {entryStage === 'app' ? (
+      {entryStage === 'app' && ugcEulaChecked && ugcEulaAccepted ? (
         <>
           <BottomNav
             activeTab={activeTab}

@@ -33,7 +33,14 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { copyTextToClipboard, shareContent, showAppNotice } from '../actions';
+import {
+  confirmAppAction,
+  copyTextToClipboard,
+  shareContent,
+  showAppNotice,
+} from '../actions';
+import { submitContentReport } from '../lib/contentReports';
+import { validateUserGeneratedText } from '../lib/textSafety';
 import {
   adjustPostLikesInSupabase,
   appendPostCommentToSupabase,
@@ -44,6 +51,7 @@ import {
   blockUsername,
   loadBlockedUsernames,
   loadWalkHistory,
+  subscribeBlockedUsernamesChanges,
 } from '../localPersistence';
 import { Post, PostCommentItem } from '../types';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
@@ -60,6 +68,10 @@ import {
   ScreenScrollView,
   AppHeader,
 } from '../ui';
+
+function normalizeUsernameKey(username: string) {
+  return username.trim().toLowerCase();
+}
 
 async function pickImageFromDevice() {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -176,9 +188,28 @@ export function HomeFeed({
     };
   }, [viewerAuthUserId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const reloadBlocked = async () => {
+      const blocked = await loadBlockedUsernames();
+      if (!cancelled) {
+        setBlockedUsernames(blocked);
+      }
+    };
+
+    const unsub = subscribeBlockedUsernamesChanges(() => {
+      void reloadBlocked();
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, []);
+
   const blockedSet = useMemo(() => new Set(blockedUsernames), [blockedUsernames]);
   const visiblePosts = useMemo(
-    () => posts.filter((p) => !blockedSet.has(p.username)),
+    () => posts.filter((p) => !blockedSet.has(normalizeUsernameKey(p.username))),
     [posts, blockedSet],
   );
   const emptyFeedMessage = posts.length
@@ -282,9 +313,8 @@ export function HomeFeed({
                 onDeletePost={onDeletePost}
                 onBookmarkChange={onBookmarkChange}
                 onReportPostAuthor={(username) => {
-                  setBlockedUsernames((current) =>
-                    Array.from(new Set([...current, username])),
-                  );
+                  const key = normalizeUsernameKey(username);
+                  setBlockedUsernames((current) => Array.from(new Set([...current, key])));
                 }}
               />
             ))
@@ -398,6 +428,12 @@ function PostCard({
   const [commentText, setCommentText] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingPost, setIsDeletingPost] = useState(false);
+  const [showFlagPostModal, setShowFlagPostModal] = useState(false);
+  const [flagPostNotes, setFlagPostNotes] = useState('');
+  const [isSubmittingFlag, setIsSubmittingFlag] = useState(false);
+  const [flagCommentTarget, setFlagCommentTarget] = useState<PostCommentItem | null>(null);
+  const [flagCommentNotes, setFlagCommentNotes] = useState('');
+  const [isSubmittingCommentFlag, setIsSubmittingCommentFlag] = useState(false);
   const [commentEntries, setCommentEntries] = useState<PostCommentItem[]>(() =>
     post.commentList !== undefined
       ? post.commentList.map((c) => ({ ...c }))
@@ -476,11 +512,12 @@ function PostCard({
       return;
     }
 
-    const nextComment = commentText.trim();
-    if (!nextComment) {
-      showAppNotice('Add a comment', 'Write something before posting your reply.');
+    const check = validateUserGeneratedText(commentText, 'comment');
+    if (!check.ok) {
+      showAppNotice('Cannot post comment', check.message);
       return;
     }
+    const nextComment = check.text;
 
     const prevEntries = commentEntries;
     const prevCount = commentCount;
@@ -677,18 +714,33 @@ function PostCard({
           {isCommentsLoading ? (
             <Text style={styles.dialogSubtitle}>Loading comments...</Text>
           ) : null}
-          {commentEntries.map((comment) => (
-            <View key={comment.id} style={styles.commentRow}>
-              <Text style={styles.commentAuthor}>
-                {comment.authorUserId &&
-                viewerAuthUserId &&
-                comment.authorUserId === viewerAuthUserId
-                  ? 'you'
-                  : comment.author}
-              </Text>
-              <Text style={styles.commentBody}>{comment.body}</Text>
-            </View>
-          ))}
+          {commentEntries.map((comment) => {
+            const isCommentFromViewer =
+              (viewerAuthUserId && comment.authorUserId === viewerAuthUserId) ||
+              normalizeUsernameKey(comment.author) === normalizeUsernameKey(viewerUsername);
+            return (
+              <View key={comment.id} style={styles.commentRow}>
+                <View style={styles.commentRowHeader}>
+                  <Text style={styles.commentAuthor}>
+                    {isCommentFromViewer ? 'you' : comment.author}
+                  </Text>
+                  {!isOwnPost && !isCommentFromViewer ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Flag comment"
+                      onPress={() => {
+                        setFlagCommentNotes('');
+                        setFlagCommentTarget(comment);
+                      }}
+                    >
+                      <Text style={styles.commentFlagLink}>Flag</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Text style={styles.commentBody}>{comment.body}</Text>
+              </View>
+            );
+          })}
         </View>
         {isOwnPost ? (
           <AppButton label="Close" variant="outline" fullWidth onPress={() => setShowComments(false)} />
@@ -791,26 +843,196 @@ function PostCard({
                 />
               ) : null}
               {!isOwnPost ? (
-                <AppButton
-                  label="Report Post"
-                  variant="danger"
-                  fullWidth
-                  onPress={() => {
-                    void (async () => {
-                      await blockUsername(post.username);
-                      onReportPostAuthor?.(post.username);
-                      showAppNotice(
-                        'Report received',
-                        `We flagged ${post.username}'s post for review and hid their content.`,
-                      );
-                    })();
-                    setShowOptions(false);
-                  }}
-                />
+                <>
+                  <AppButton
+                    label="Flag post for review"
+                    variant="outline"
+                    fullWidth
+                    onPress={() => {
+                      setFlagPostNotes('');
+                      setShowOptions(false);
+                      setShowFlagPostModal(true);
+                    }}
+                  />
+                  <AppButton
+                    label="Block user"
+                    variant="danger"
+                    fullWidth
+                    onPress={() => {
+                      void (async () => {
+                        const confirmed = await confirmAppAction({
+                          title: 'Block this user?',
+                          message: `${post.username} will disappear from your feed and chats right away, and we will be notified to review their account.`,
+                          confirmLabel: 'Block',
+                          destructive: true,
+                        });
+                        if (!confirmed) {
+                          return;
+                        }
+
+                        await blockUsername(post.username);
+                        onReportPostAuthor?.(post.username);
+                        const report = await submitContentReport({
+                          kind: 'user_block',
+                          reportedUsername: post.username,
+                          targetId: post.id,
+                          bodySnapshot: post.caption,
+                          notes: 'User blocked from feed post.',
+                          authUserId: viewerAuthUserId,
+                        });
+                        setShowOptions(false);
+                        if (!report.ok) {
+                          showAppNotice(
+                            'User blocked',
+                            `${post.username} is hidden on this device. ${report.message}`,
+                          );
+                          return;
+                        }
+                        showAppNotice(
+                          'User blocked',
+                          `${post.username} is hidden and Pawchio was notified for review.`,
+                        );
+                      })();
+                    }}
+                  />
+                </>
               ) : null}
             </View>
           </>
         )}
+      </AppModal>
+
+      <AppModal
+        visible={showFlagPostModal}
+        onClose={() => {
+          if (!isSubmittingFlag) {
+            setShowFlagPostModal(false);
+            setFlagPostNotes('');
+          }
+        }}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Flag post</Text>
+        <Text style={styles.dialogSubtitle}>
+          Optional details help moderators. Reports are reviewed within 24 hours.
+        </Text>
+        <InputField
+          value={flagPostNotes}
+          onChangeText={setFlagPostNotes}
+          placeholder="What is concerning about this post?"
+          multiline
+          numberOfLines={3}
+        />
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Cancel"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={isSubmittingFlag}
+            onPress={() => {
+              setShowFlagPostModal(false);
+              setFlagPostNotes('');
+            }}
+          />
+          <AppButton
+            label={isSubmittingFlag ? 'Sending…' : 'Submit report'}
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={isSubmittingFlag}
+            onPress={() => {
+              void (async () => {
+                setIsSubmittingFlag(true);
+                try {
+                  const report = await submitContentReport({
+                    kind: 'post',
+                    targetId: post.id,
+                    reportedUsername: post.username,
+                    bodySnapshot: post.caption,
+                    notes: flagPostNotes.trim() || 'Post flagged from feed.',
+                    authUserId: viewerAuthUserId,
+                  });
+                  if (!report.ok) {
+                    showAppNotice('Could not send report', report.message);
+                    return;
+                  }
+                  showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+                  setShowFlagPostModal(false);
+                  setFlagPostNotes('');
+                } finally {
+                  setIsSubmittingFlag(false);
+                }
+              })();
+            }}
+          />
+        </View>
+      </AppModal>
+
+      <AppModal
+        visible={!!flagCommentTarget}
+        onClose={() => {
+          if (!isSubmittingCommentFlag) {
+            setFlagCommentTarget(null);
+            setFlagCommentNotes('');
+          }
+        }}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Flag comment</Text>
+        <Text style={styles.dialogSubtitle}>
+          Report this reply for review. Optional context helps our team.
+        </Text>
+        <InputField
+          value={flagCommentNotes}
+          onChangeText={setFlagCommentNotes}
+          placeholder="Optional details…"
+          multiline
+          numberOfLines={3}
+        />
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Cancel"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={isSubmittingCommentFlag}
+            onPress={() => {
+              setFlagCommentTarget(null);
+              setFlagCommentNotes('');
+            }}
+          />
+          <AppButton
+            label={isSubmittingCommentFlag ? 'Sending…' : 'Submit report'}
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={isSubmittingCommentFlag || !flagCommentTarget}
+            onPress={() => {
+              if (!flagCommentTarget) return;
+              void (async () => {
+                setIsSubmittingCommentFlag(true);
+                try {
+                  const report = await submitContentReport({
+                    kind: 'post_comment',
+                    targetId: `${post.id}:${flagCommentTarget.id}`,
+                    reportedUsername: flagCommentTarget.author,
+                    bodySnapshot: flagCommentTarget.body,
+                    notes: flagCommentNotes.trim() || 'Comment flagged from feed.',
+                    authUserId: viewerAuthUserId,
+                  });
+                  if (!report.ok) {
+                    showAppNotice('Could not send report', report.message);
+                    return;
+                  }
+                  showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+                  setFlagCommentTarget(null);
+                  setFlagCommentNotes('');
+                } finally {
+                  setIsSubmittingCommentFlag(false);
+                }
+              })();
+            }}
+          />
+        </View>
       </AppModal>
     </>
   );
@@ -1182,9 +1404,15 @@ export function CreatePostModal({
     const captionValue =
       nextCaption || `${username} shared a fresh new pet moment on Pawchio.`;
 
+    const captionCheck = validateUserGeneratedText(captionValue, 'caption');
+    if (!captionCheck.ok) {
+      showAppNotice('Cannot post', captionCheck.message);
+      return;
+    }
+
     const ok = await Promise.resolve(
       onCreatePost({
-        caption: captionValue,
+        caption: captionCheck.text,
         image: selectedImage,
       }),
     );
@@ -1709,6 +1937,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     padding: spacing.md,
     gap: 4,
+  },
+  commentRowHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  commentFlagLink: {
+    ...typography.captionStrong,
+    color: colors.primary,
   },
   commentAuthor: {
     ...typography.bodyStrong,

@@ -35,6 +35,7 @@ import {
   Clock,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Search,
   Send,
@@ -46,6 +47,7 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  confirmAppAction,
   copyTextToClipboard,
   openMapDirections,
   shareContent,
@@ -86,6 +88,9 @@ import {
   setJoinedActivityPostIds,
   setJoinedBuddyPostIds,
   setJoinedBuddyUsernames,
+  blockUsername,
+  loadBlockedUsernames,
+  subscribeBlockedUsernamesChanges,
 } from '../localPersistence';
 import { colors, layout, radius, shadows, spacing, typography } from '../theme';
 import {
@@ -110,7 +115,9 @@ import {
   fetchActivityGroupMessages,
   mapRealtimeGroupChatMessage,
 } from '../lib/groupChat';
+import { submitContentReport } from '../lib/contentReports';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { validateUserGeneratedText } from '../lib/textSafety';
 import { ChatMessageBubble } from '../components/ChatMessageBubble';
 import {
   ActivityItem,
@@ -610,27 +617,66 @@ async function pickImageFromDevice() {
   return localUri;
 }
 
+function normalizeSearchUsername(username: string) {
+  return username.trim().toLowerCase();
+}
+
 export function SearchTab({
   posts,
   isLoadingPosts = false,
   onBack,
+  viewerAuthUserId,
+  viewerUsername,
 }: {
   posts: Post[];
   isLoadingPosts?: boolean;
   onBack: () => void;
+  viewerAuthUserId?: string | null;
+  viewerUsername?: string;
 }) {
   const [query, setQuery] = useState('');
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [blockedUsernames, setBlockedUsernames] = useState<string[]>([]);
+  const [flagNotes, setFlagNotes] = useState('');
+  const [flagBusy, setFlagBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const reloadBlocked = async () => {
+      const next = await loadBlockedUsernames();
+      if (!cancelled) {
+        setBlockedUsernames(next);
+      }
+    };
+    void reloadBlocked();
+    const unsub = subscribeBlockedUsernamesChanges(() => {
+      void reloadBlocked();
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, []);
+
+  const blockedSet = useMemo(
+    () => new Set(blockedUsernames.map((u) => normalizeSearchUsername(u))),
+    [blockedUsernames],
+  );
+
+  const postsNotBlocked = useMemo(
+    () => posts.filter((post) => !blockedSet.has(normalizeSearchUsername(post.username))),
+    [blockedSet, posts],
+  );
 
   const filteredPosts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return posts;
-    return posts.filter((post) =>
+    if (!normalized) return postsNotBlocked;
+    return postsNotBlocked.filter((post) =>
       [post.username, post.petName, post.caption].some((value) =>
         value.toLowerCase().includes(normalized),
       ),
     );
-  }, [posts, query]);
+  }, [postsNotBlocked, query]);
   const showLoadingState = isLoadingPosts && !posts.length;
 
   return (
@@ -691,7 +737,10 @@ export function SearchTab({
 
       <AppModal
         visible={!!selectedPost}
-        onClose={() => setSelectedPost(null)}
+        onClose={() => {
+          setFlagNotes('');
+          setSelectedPost(null);
+        }}
         presentation="center"
       >
         {selectedPost ? (
@@ -735,6 +784,107 @@ export function SearchTab({
                 }
               />
             </View>
+            {viewerUsername &&
+            normalizeSearchUsername(selectedPost.username) ===
+              normalizeSearchUsername(viewerUsername) ? null : (
+              <>
+                <InputField
+                  value={flagNotes}
+                  onChangeText={setFlagNotes}
+                  placeholder="Optional details for a report…"
+                  multiline
+                  numberOfLines={2}
+                />
+                <View style={styles.dialogStack}>
+                  <AppButton
+                    label={flagBusy ? 'Sending…' : 'Flag post for review'}
+                    variant="outline"
+                    fullWidth
+                    disabled={flagBusy}
+                    onPress={() => {
+                      void (async () => {
+                        if (!selectedPost) {
+                          return;
+                        }
+                        setFlagBusy(true);
+                        try {
+                          const report = await submitContentReport({
+                            kind: 'post',
+                            targetId: selectedPost.id,
+                            reportedUsername: selectedPost.username,
+                            bodySnapshot: selectedPost.caption,
+                            notes: flagNotes.trim() || 'Post flagged from search.',
+                            authUserId: viewerAuthUserId,
+                          });
+                          if (!report.ok) {
+                            showAppNotice('Could not send report', report.message);
+                            return;
+                          }
+                          showAppNotice(
+                            'Report sent',
+                            'Thanks — we review reports within 24 hours.',
+                          );
+                          setFlagNotes('');
+                          setSelectedPost(null);
+                        } finally {
+                          setFlagBusy(false);
+                        }
+                      })();
+                    }}
+                  />
+                  <AppButton
+                    label={flagBusy ? 'Working…' : 'Block user'}
+                    variant="danger"
+                    fullWidth
+                    disabled={flagBusy}
+                    onPress={() => {
+                      void (async () => {
+                        if (!selectedPost) {
+                          return;
+                        }
+                        const peer = selectedPost.username.trim();
+                        const confirmed = await confirmAppAction({
+                          title: 'Block this user?',
+                          message: `${peer} will be hidden from your feed and chats, and Pawchio is notified.`,
+                          confirmLabel: 'Block',
+                          destructive: true,
+                        });
+                        if (!confirmed) {
+                          return;
+                        }
+                        setFlagBusy(true);
+                        try {
+                          await blockUsername(peer);
+                          const report = await submitContentReport({
+                            kind: 'user_block',
+                            reportedUsername: peer,
+                            targetId: selectedPost.id,
+                            bodySnapshot: selectedPost.caption,
+                            notes: flagNotes.trim() || 'User blocked from search.',
+                            authUserId: viewerAuthUserId,
+                          });
+                          setFlagNotes('');
+                          setSelectedPost(null);
+                          if (!report.ok) {
+                            showAppNotice(
+                              'User blocked',
+                              `${peer} is hidden on this device. ${report.message}`,
+                            );
+                            return;
+                          }
+                          showAppNotice(
+                            'User blocked',
+                            `${peer} is hidden and Pawchio was notified for review.`,
+                          );
+                        } finally {
+                          setFlagBusy(false);
+                        }
+                      })();
+                    }}
+                  />
+                </View>
+              </>
+            )}
           </View>
         ) : null}
       </AppModal>
@@ -1674,6 +1824,10 @@ export function BuddyChatTab({
   >([]);
   const deleteSelectedMessagesLockRef = useRef(false);
   const messagesScrollRef = useRef<ScrollView>(null);
+  const [blockedUsernames, setBlockedUsernames] = useState<string[]>([]);
+  const [showChatSafetyModal, setShowChatSafetyModal] = useState(false);
+  const [chatSafetyNotes, setChatSafetyNotes] = useState('');
+  const [chatSafetyBusy, setChatSafetyBusy] = useState(false);
   const insets = useSafeAreaInsets();
   const viewerKey = useMemo(
     () => normalizeUsername(viewerProfile.username),
@@ -1702,6 +1856,11 @@ export function BuddyChatTab({
     return map;
   }, [buddyContacts]);
 
+  const blockedSet = useMemo(
+    () => new Set(blockedUsernames.map((username) => normalizeUsername(username))),
+    [blockedUsernames],
+  );
+
   type BuddyChatThreadSummary = {
     peerUsername: string;
     messages: BuddyChatMessage[];
@@ -1712,6 +1871,24 @@ export function BuddyChatTab({
   useEffect(() => {
     groupActivityIdRef.current = groupActivityId;
   }, [groupActivityId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const reloadBlocked = async () => {
+      const next = await loadBlockedUsernames();
+      if (!cancelled) {
+        setBlockedUsernames(next);
+      }
+    };
+    void reloadBlocked();
+    const unsub = subscribeBlockedUsernamesChanges(() => {
+      void reloadBlocked();
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1984,8 +2161,11 @@ export function BuddyChatTab({
           lastActivityAt: lastMessage?.createdAt ?? sortedMessages[0]?.createdAt ?? 0,
         };
       })
+      .filter(
+        (summary) => !blockedSet.has(normalizeUsername(summary.peerUsername)),
+      )
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  }, [allowedBuddyPeerKeys, messages, viewerKey]);
+  }, [allowedBuddyPeerKeys, blockedSet, messages, viewerKey]);
 
   const pendingPeerUsername = buddyPeer?.trim() || focusPeerUsername?.trim() || '';
 
@@ -1996,6 +2176,9 @@ export function BuddyChatTab({
     }
     for (const c of buddyContacts) {
       const k = normalizeUsername(c.peerUsername);
+      if (blockedSet.has(k)) {
+        continue;
+      }
       if (!map.has(k)) {
         map.set(k, {
           peerUsername: c.peerUsername,
@@ -2005,7 +2188,7 @@ export function BuddyChatTab({
       }
     }
     return [...map.values()].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  }, [buddyContacts, threadSummaries]);
+  }, [blockedSet, buddyContacts, threadSummaries]);
 
   const orderedBuddyThreads = useMemo<BuddyChatThreadSummary[]>(() => {
     const pendingKey = normalizeUsername(pendingPeerUsername);
@@ -2138,15 +2321,41 @@ export function BuddyChatTab({
       .sort((a, b) => a.createdAt - b.createdAt);
   }, [chatPanel, messages, selectedBuddyThread, viewerProfile.username]);
 
+  const filteredGroupMessages = useMemo(
+    () =>
+      groupMessages.filter(
+        (message) => !blockedSet.has(normalizeUsername(message.fromUsername)),
+      ),
+    [blockedSet, groupMessages],
+  );
+
   const currentConversationMessages = useMemo(
     () =>
       chatPanel === 'buddy'
         ? selectedBuddyThreadMessages
         : chatPanel === 'group'
-          ? groupMessages
+          ? filteredGroupMessages
           : [],
-    [chatPanel, groupMessages, selectedBuddyThreadMessages],
+    [chatPanel, filteredGroupMessages, selectedBuddyThreadMessages],
   );
+
+  const groupOtherUsernames = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const message of groupMessages) {
+      const label = message.fromUsername.trim();
+      const key = normalizeUsername(label);
+      if (!key || key === viewerKey) {
+        continue;
+      }
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      out.push(label);
+    }
+    return out;
+  }, [groupMessages, viewerKey]);
 
   const selectedConversationMessages = useMemo(
     () =>
@@ -2298,7 +2507,7 @@ export function BuddyChatTab({
     if (!showComposer) return;
     const hasMessages =
       (chatPanel === 'buddy' && selectedBuddyThreadMessages.length > 0) ||
-      (chatPanel === 'group' && groupMessages.length > 0);
+      (chatPanel === 'group' && filteredGroupMessages.length > 0);
     if (!hasMessages) return;
     scrollChatToBottom();
   }, [
@@ -2306,14 +2515,35 @@ export function BuddyChatTab({
     buddyPeer,
     groupActivityId,
     selectedBuddyThreadMessages.length,
-    groupMessages.length,
+    filteredGroupMessages.length,
     scrollChatToBottom,
     showComposer,
   ]);
 
+  useEffect(() => {
+    const peer = buddyPeer?.trim();
+    if (!peer) {
+      return;
+    }
+    if (!blockedSet.has(normalizeUsername(peer))) {
+      return;
+    }
+    setChatSelectionMode(false);
+    setSelectedChatMessageIds([]);
+    setBuddyPeer(null);
+    setContactsPhase('list');
+    showAppNotice('Chat closed', 'This person is on your blocked list.');
+  }, [buddyPeer, blockedSet]);
+
   const handleSendMessage = () => {
     const draftBeforeSend = draftMessage;
-    const nextBody = draftBeforeSend.trim();
+    const trimmedDraft = draftBeforeSend.trim();
+    const textCheck = validateUserGeneratedText(trimmedDraft, 'chat');
+    if (!textCheck.ok) {
+      showAppNotice('Cannot send message', textCheck.message);
+      return;
+    }
+    const nextBody = textCheck.text;
     if (!nextBody) {
       showAppNotice('Write a message', 'Type a quick note before sending.');
       return;
@@ -2559,12 +2789,23 @@ export function BuddyChatTab({
                   ) : null}
                 </>
               ) : (
-                <AppButton
-                  label="Select"
-                  variant="outline"
-                  size="sm"
-                  onPress={enterChatSelectionMode}
-                />
+                <View style={styles.chatTopBarActionRow}>
+                  <AppButton
+                    variant="ghost"
+                    size="icon"
+                    icon={<MoreHorizontal size={22} color={colors.text} />}
+                    onPress={() => {
+                      setChatSafetyNotes('');
+                      setShowChatSafetyModal(true);
+                    }}
+                  />
+                  <AppButton
+                    label="Select"
+                    variant="outline"
+                    size="sm"
+                    onPress={enterChatSelectionMode}
+                  />
+                </View>
               )}
             </View>
           </View>
@@ -2621,20 +2862,20 @@ export function BuddyChatTab({
               ref={messagesScrollRef}
               style={styles.chatMessagesScrollFlex}
               contentContainerStyle={[
-                groupMessages.length
+                filteredGroupMessages.length
                   ? styles.chatMessagesList
                   : styles.chatMessagesListEmpty,
                 { paddingBottom: chatMessagesBottomInset },
               ]}
               onContentSizeChange={() => {
-                if (groupMessages.length > 0) {
+                if (filteredGroupMessages.length > 0) {
                   scrollChatToBottom(true);
                 }
               }}
               showsVerticalScrollIndicator={false}
             >
-              {groupMessages.length ? (
-                groupMessages.map((message) => {
+              {filteredGroupMessages.length ? (
+                filteredGroupMessages.map((message) => {
                   const isMine =
                     normalizeUsername(message.fromUsername) === viewerKey;
                   return (
@@ -2673,6 +2914,215 @@ export function BuddyChatTab({
           )}
         </View>
       )}
+
+      <AppModal
+        visible={showChatSafetyModal}
+        onClose={() => {
+          if (!chatSafetyBusy) {
+            setShowChatSafetyModal(false);
+          }
+        }}
+        presentation="center"
+      >
+        <Text style={styles.modalDialogTitle}>Safety and reporting</Text>
+        <Text style={styles.modalDialogSubtitle}>
+          Flag content for moderator review, or block someone to remove them from your feed and chats
+          right away. Blocks notify the Pawchio team for review within 24 hours.
+        </Text>
+        <InputField
+          value={chatSafetyNotes}
+          onChangeText={setChatSafetyNotes}
+          placeholder="Optional context for your report…"
+          multiline
+          numberOfLines={3}
+        />
+        {chatPanel === 'buddy' && selectedBuddyThread ? (
+          <View style={styles.dialogStack}>
+            <AppButton
+              label={chatSafetyBusy ? 'Working…' : 'Flag user (report only)'}
+              variant="outline"
+              fullWidth
+              disabled={chatSafetyBusy}
+              onPress={() => {
+                void (async () => {
+                  const peer = selectedBuddyThread.peerUsername.trim();
+                  if (!peer) {
+                    return;
+                  }
+                  setChatSafetyBusy(true);
+                  try {
+                    const report = await submitContentReport({
+                      kind: 'buddy_chat',
+                      targetId: getBuddyChatThreadKey(viewerProfile.username, peer),
+                      reportedUsername: peer,
+                      notes: chatSafetyNotes.trim() || 'Buddy chat flagged.',
+                      authUserId,
+                    });
+                    if (!report.ok) {
+                      showAppNotice('Could not send report', report.message);
+                      return;
+                    }
+                    showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+                    setShowChatSafetyModal(false);
+                  } finally {
+                    setChatSafetyBusy(false);
+                  }
+                })();
+              }}
+            />
+            <AppButton
+              label={chatSafetyBusy ? 'Working…' : 'Block and report user'}
+              variant="danger"
+              fullWidth
+              disabled={chatSafetyBusy}
+              onPress={() => {
+                void (async () => {
+                  const peer = selectedBuddyThread.peerUsername.trim();
+                  if (!peer) {
+                    return;
+                  }
+                  const confirmed = await confirmAppAction({
+                    title: 'Block this user?',
+                    message: `${peer} disappears from your feed and chats right away, and our team is notified.`,
+                    confirmLabel: 'Block',
+                    destructive: true,
+                  });
+                  if (!confirmed) {
+                    return;
+                  }
+                  setChatSafetyBusy(true);
+                  try {
+                    await blockUsername(peer);
+                    const report = await submitContentReport({
+                      kind: 'user_block',
+                      reportedUsername: peer,
+                      targetId: getBuddyChatThreadKey(viewerProfile.username, peer),
+                      notes: chatSafetyNotes.trim() || 'User blocked from chat.',
+                      authUserId,
+                    });
+                    setShowChatSafetyModal(false);
+                    setBuddyPeer(null);
+                    setContactsPhase('list');
+                    if (!report.ok) {
+                      showAppNotice(
+                        'Blocked on this device',
+                        `${peer} is hidden. ${report.message}`,
+                      );
+                      return;
+                    }
+                    showAppNotice(
+                      'Blocked',
+                      `${peer} is hidden and the Pawchio team was notified for review.`,
+                    );
+                  } finally {
+                    setChatSafetyBusy(false);
+                  }
+                })();
+              }}
+            />
+          </View>
+        ) : null}
+        {chatPanel === 'group' && groupActivityId ? (
+          <View style={styles.dialogStack}>
+            <AppButton
+              label={chatSafetyBusy ? 'Working…' : 'Report group chat'}
+              variant="outline"
+              fullWidth
+              disabled={chatSafetyBusy}
+              onPress={() => {
+                void (async () => {
+                  setChatSafetyBusy(true);
+                  try {
+                    const report = await submitContentReport({
+                      kind: 'group_chat',
+                      targetId: groupActivityId,
+                      notes:
+                        chatSafetyNotes.trim() ||
+                        `Group chat reported (activity ${groupActivityId}).`,
+                      authUserId,
+                    });
+                    if (!report.ok) {
+                      showAppNotice('Could not send report', report.message);
+                      return;
+                    }
+                    showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+                    setShowChatSafetyModal(false);
+                  } finally {
+                    setChatSafetyBusy(false);
+                  }
+                })();
+              }}
+            />
+            {groupOtherUsernames.length ? (
+              <Text style={[styles.modalDialogSubtitle, { marginBottom: 0 }]}>
+                Block a participant (hides their messages here and across Pawchio for you)
+              </Text>
+            ) : null}
+            {groupOtherUsernames.map((name) => (
+              <AppButton
+                key={normalizeUsername(name)}
+                label={chatSafetyBusy ? 'Please wait…' : `Block ${name}`}
+                variant="danger"
+                fullWidth
+                disabled={chatSafetyBusy}
+                onPress={() => {
+                  void (async () => {
+                    const peer = name.trim();
+                    if (!peer) {
+                      return;
+                    }
+                    const confirmed = await confirmAppAction({
+                      title: `Block ${peer}?`,
+                      message:
+                        'Their messages disappear from this chat for you, and Pawchio is notified for review.',
+                      confirmLabel: 'Block',
+                      destructive: true,
+                    });
+                    if (!confirmed) {
+                      return;
+                    }
+                    setChatSafetyBusy(true);
+                    try {
+                      await blockUsername(peer);
+                      const report = await submitContentReport({
+                        kind: 'user_block',
+                        reportedUsername: peer,
+                        targetId: groupActivityId,
+                        notes:
+                          chatSafetyNotes.trim() ||
+                          `User blocked from group chat (${groupActivityId}).`,
+                        authUserId,
+                      });
+                      setShowChatSafetyModal(false);
+                      if (!report.ok) {
+                        showAppNotice(
+                          'Blocked on this device',
+                          `${peer} is hidden in this chat. ${report.message}`,
+                        );
+                        return;
+                      }
+                      showAppNotice(
+                        'Blocked',
+                        `${peer} is hidden and the Pawchio team was notified.`,
+                      );
+                    } finally {
+                      setChatSafetyBusy(false);
+                    }
+                  })();
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
+        <AppButton
+          label="Close"
+          variant="outline"
+          fullWidth
+          style={{ marginTop: spacing.md }}
+          disabled={chatSafetyBusy}
+          onPress={() => setShowChatSafetyModal(false)}
+        />
+      </AppModal>
 
       <AppModal
         visible={showDeleteSelectedMessagesDialog}
@@ -5461,6 +5911,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: spacing.xs,
     paddingRight: spacing.xs,
+  },
+  chatTopBarActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   deleteSelectedMessagesDialog: {
     gap: spacing.sm,
