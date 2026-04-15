@@ -14,7 +14,12 @@ export type PublicUserRow = {
   pets: Pet[];
   education?: Education | null;
   occupation?: Occupation | null;
+  deleted?: boolean | null;
 };
+
+export function isUserProfileRowDeleted(row: Pick<PublicUserRow, 'deleted'>): boolean {
+  return row.deleted === true;
+}
 
 export function publicUserRowToProfile(row: PublicUserRow): UserProfile {
   return {
@@ -42,6 +47,7 @@ export async function fetchUserProfileByUsername(
     .from('users')
     .select('*')
     .eq('username', trimmed)
+    .eq('deleted', false)
     .maybeSingle();
 
   if (error) {
@@ -76,6 +82,7 @@ export async function fetchUserStatsByUsername(
     .from('users')
     .select('posts, followers, following')
     .eq('username', trimmed)
+    .eq('deleted', false)
     .maybeSingle();
 
   if (error) {
@@ -164,4 +171,30 @@ export async function persistUserProfileToSupabase(
   }
 
   return { ok: true, profile: publicUserRowToProfile(row as PublicUserRow) };
+}
+
+export type SoftDeleteAccountResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+/** Marks the signed-in user's `public.users` row as deleted (soft delete). */
+export async function softDeleteUserAccountInSupabase(
+  authUserId?: string | null,
+): Promise<SoftDeleteAccountResult> {
+  const userId = await resolveSupabaseAuthUserId(authUserId);
+
+  if (!userId) {
+    return { ok: false, message: 'You need to be signed in to delete your account.' };
+  }
+
+  const { error } = await supabase
+    .from('users')
+    .update({ deleted: true, updated_at: new Date().toISOString() })
+    .eq('id', userId);
+
+  if (error) {
+    return { ok: false, message: error.message ?? 'Could not delete your account.' };
+  }
+
+  return { ok: true };
 }

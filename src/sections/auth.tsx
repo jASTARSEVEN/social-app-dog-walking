@@ -23,7 +23,11 @@ import {
   Users,
 } from 'lucide-react-native';
 import { DEFAULT_AVATAR_URI } from '../defaults';
-import { publicUserRowToProfile, type PublicUserRow } from '../lib/authProfile';
+import {
+  isUserProfileRowDeleted,
+  publicUserRowToProfile,
+  type PublicUserRow,
+} from '../lib/authProfile';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { colors, gradients, radius, shadows, spacing, typography } from '../theme';
 import { UserProfile } from '../types';
@@ -309,6 +313,12 @@ export function LoginScreen({
           profileError?.message ??
             'No profile row found. Run the SQL migration for public.users in Supabase, or sign up first.',
         );
+        return;
+      }
+
+      if (isUserProfileRowDeleted(row as PublicUserRow)) {
+        await supabase.auth.signOut({ scope: 'local' });
+        setError('This account has been deleted. Contact support if you need help.');
         return;
       }
 

@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { fetchUserStatsByUsername, persistUserProfileToSupabase } from '../lib/authProfile';
+import {
+  fetchUserStatsByUsername,
+  persistUserProfileToSupabase,
+  softDeleteUserAccountInSupabase,
+} from '../lib/authProfile';
 import { loadWalkHistory } from '../localPersistence';
 import {
   Image,
@@ -74,6 +78,8 @@ export function EnhancedProfile({
   const [activeTab, setActiveTab] = useState<'posts' | 'saved'>('posts');
   const [showSettings, setShowSettings] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [publicProfile, setPublicProfile] = useState(true);
   const [walkReminders, setWalkReminders] = useState(true);
   const [nearbyAlerts, setNearbyAlerts] = useState(true);
@@ -290,6 +296,28 @@ export function EnhancedProfile({
             />
           )}
         </View>
+
+        {isOwnProfile ? (
+          <View style={styles.accountFooter}>
+            <AppButton
+              label="Delete account"
+              variant="outline"
+              fullWidth
+              style={styles.deleteAccountButton}
+              textStyle={styles.deleteAccountButtonLabel}
+              onPress={() => {
+                if (!isSupabaseConfigured) {
+                  showAppNotice(
+                    'Supabase is not configured',
+                    'Add your Supabase URL and anon key, then restart the app, to use account deletion.',
+                  );
+                  return;
+                }
+                setShowDeleteAccountConfirm(true);
+              }}
+            />
+          </View>
+        ) : null}
       </ScreenScrollView>
 
       <AppModal
@@ -330,6 +358,59 @@ export function EnhancedProfile({
                 'Profile link copied',
               );
               setShowSettings(false);
+            }}
+          />
+        </View>
+      </AppModal>
+
+      <AppModal
+        visible={showDeleteAccountConfirm}
+        onClose={() => {
+          if (!isDeletingAccount) {
+            setShowDeleteAccountConfirm(false);
+          }
+        }}
+        presentation="center"
+      >
+        <Text style={styles.dialogTitle}>Delete your account?</Text>
+        <Text style={styles.dialogSubtitle}>
+          Your Pawchio profile will be deactivated. We keep your row for safety, but mark it as deleted—you will not be able to sign in with this account again from the app.
+        </Text>
+        <View style={styles.dialogButtonRow}>
+          <AppButton
+            label="Cancel"
+            variant="outline"
+            fullWidth
+            style={{ flex: 1 }}
+            disabled={isDeletingAccount}
+            onPress={() => setShowDeleteAccountConfirm(false)}
+          />
+          <AppButton
+            label="Delete"
+            variant="danger"
+            fullWidth
+            style={{ flex: 1 }}
+            loading={isDeletingAccount}
+            disabled={isDeletingAccount}
+            icon={!isDeletingAccount ? <Trash2 size={16} color={colors.white} /> : undefined}
+            onPress={async () => {
+              setIsDeletingAccount(true);
+              const result = await softDeleteUserAccountInSupabase(authUserId);
+              setIsDeletingAccount(false);
+              if (!result.ok) {
+                showAppNotice('Could not delete account', result.message);
+                return;
+              }
+              setShowDeleteAccountConfirm(false);
+              setShowSettings(false);
+              if (isSupabaseConfigured) {
+                try {
+                  await signOutSupabaseLocally();
+                } catch {
+                  // Clear the local app shell even if sign-out storage fails.
+                }
+              }
+              onLogout?.();
             }}
           />
         </View>
@@ -1677,6 +1758,19 @@ const styles = StyleSheet.create({
   profileTabArea: {
     paddingHorizontal: spacing.lg,
     gap: spacing.md,
+  },
+  accountFooter: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xxxl,
+  },
+  deleteAccountButton: {
+    borderColor: colors.danger,
+    backgroundColor: colors.white,
+  },
+  deleteAccountButtonLabel: {
+    color: colors.danger,
+    fontWeight: '600',
   },
   emptyState: {
     paddingVertical: spacing.xxxl,

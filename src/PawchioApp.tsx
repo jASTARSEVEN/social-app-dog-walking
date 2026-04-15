@@ -10,6 +10,7 @@ import {
 } from './defaults';
 import {
   fetchUserProfileByUsername,
+  isUserProfileRowDeleted,
   publicUserRowToProfile,
   type PublicUserRow,
 } from './lib/authProfile';
@@ -156,18 +157,31 @@ export default function PawchioApp() {
             if (!isMounted) return;
 
             if (!profileError && row) {
-              const profile = publicUserRowToProfile(row as PublicUserRow);
-              setUserProfile(profile);
-              setSupabaseAuthUserId(session.user.id);
-              nextPersist = true;
-              nextStage = 'app';
-              try {
-                await AsyncStorage.setItem(
-                  AUTH_SESSION_KEY,
-                  JSON.stringify({ profile } satisfies StoredAuthSession),
-                );
-              } catch {
-                // Best-effort cache sync for the main app shell.
+              if (isUserProfileRowDeleted(row as PublicUserRow)) {
+                try {
+                  await supabase.auth.signOut({ scope: 'local' });
+                } catch {
+                  // Continue clearing local shell even if sign-out fails.
+                }
+                try {
+                  await AsyncStorage.removeItem(AUTH_SESSION_KEY);
+                } catch {
+                  // Ignore storage errors when clearing a deleted account session.
+                }
+              } else {
+                const profile = publicUserRowToProfile(row as PublicUserRow);
+                setUserProfile(profile);
+                setSupabaseAuthUserId(session.user.id);
+                nextPersist = true;
+                nextStage = 'app';
+                try {
+                  await AsyncStorage.setItem(
+                    AUTH_SESSION_KEY,
+                    JSON.stringify({ profile } satisfies StoredAuthSession),
+                  );
+                } catch {
+                  // Best-effort cache sync for the main app shell.
+                }
               }
             }
           } else if (restoredSession?.profile) {
