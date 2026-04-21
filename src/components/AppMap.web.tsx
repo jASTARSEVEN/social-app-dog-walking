@@ -342,6 +342,7 @@ export function AppMap({
     route,
     showZoomControls,
     showsUserLocation,
+    status,
     userLocation,
   ]);
 
