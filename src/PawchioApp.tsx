@@ -779,9 +779,14 @@ export default function PawchioApp() {
       uniqueImageUris([
         userProfile.avatar,
         ...userProfile.pets.map((pet) => pet.image),
-        ...feedPosts.slice(0, 8).map((post) => post.image),
+        ...feedPosts
+          .filter((post) =>
+            isPostOwnedByCurrentUser(post, supabaseAuthUserId, userProfile.username),
+          )
+          .slice(0, 8)
+          .map((post) => post.image),
       ]),
-    [feedPosts, userProfile],
+    [feedPosts, supabaseAuthUserId, userProfile],
   );
 
   const ownFeedPosts = useMemo(

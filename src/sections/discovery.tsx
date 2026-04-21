@@ -2924,157 +2924,67 @@ export function BuddyChatTab({
         }}
         presentation="center"
       >
-        <Text style={styles.modalDialogTitle}>Safety and reporting</Text>
-        <Text style={styles.modalDialogSubtitle}>
-          Flag content for moderator review, or block someone to remove them from your feed and chats
-          right away. Blocks notify the Pawchio team for review within 24 hours.
-        </Text>
-        <InputField
-          value={chatSafetyNotes}
-          onChangeText={setChatSafetyNotes}
-          placeholder="Optional context for your report…"
-          multiline
-          numberOfLines={3}
-        />
-        {chatPanel === 'buddy' && selectedBuddyThread ? (
-          <View style={styles.dialogStack}>
-            <AppButton
-              label={chatSafetyBusy ? 'Working…' : 'Flag user (report only)'}
-              variant="outline"
-              fullWidth
-              disabled={chatSafetyBusy}
-              onPress={() => {
-                void (async () => {
-                  const peer = selectedBuddyThread.peerUsername.trim();
-                  if (!peer) {
-                    return;
-                  }
-                  setChatSafetyBusy(true);
-                  try {
-                    const report = await submitContentReport({
-                      kind: 'buddy_chat',
-                      targetId: getBuddyChatThreadKey(viewerProfile.username, peer),
-                      reportedUsername: peer,
-                      notes: chatSafetyNotes.trim() || 'Buddy chat flagged.',
-                      authUserId,
-                    });
-                    if (!report.ok) {
-                      showAppNotice('Could not send report', report.message);
-                      return;
-                    }
-                    showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
-                    setShowChatSafetyModal(false);
-                  } finally {
-                    setChatSafetyBusy(false);
-                  }
-                })();
-              }}
-            />
-            <AppButton
-              label={chatSafetyBusy ? 'Working…' : 'Block and report user'}
-              variant="danger"
-              fullWidth
-              disabled={chatSafetyBusy}
-              onPress={() => {
-                void (async () => {
-                  const peer = selectedBuddyThread.peerUsername.trim();
-                  if (!peer) {
-                    return;
-                  }
-                  const confirmed = await confirmAppAction({
-                    title: 'Block this user?',
-                    message: `${peer} disappears from your feed and chats right away, and our team is notified.`,
-                    confirmLabel: 'Block',
-                    destructive: true,
-                  });
-                  if (!confirmed) {
-                    return;
-                  }
-                  setChatSafetyBusy(true);
-                  try {
-                    await blockUsername(peer);
-                    const report = await submitContentReport({
-                      kind: 'user_block',
-                      reportedUsername: peer,
-                      targetId: getBuddyChatThreadKey(viewerProfile.username, peer),
-                      notes: chatSafetyNotes.trim() || 'User blocked from chat.',
-                      authUserId,
-                    });
-                    setShowChatSafetyModal(false);
-                    setBuddyPeer(null);
-                    setContactsPhase('list');
-                    if (!report.ok) {
-                      showAppNotice(
-                        'Blocked on this device',
-                        `${peer} is hidden. ${report.message}`,
-                      );
-                      return;
-                    }
-                    showAppNotice(
-                      'Blocked',
-                      `${peer} is hidden and the Pawchio team was notified for review.`,
-                    );
-                  } finally {
-                    setChatSafetyBusy(false);
-                  }
-                })();
-              }}
-            />
-          </View>
-        ) : null}
-        {chatPanel === 'group' && groupActivityId ? (
-          <View style={styles.dialogStack}>
-            <AppButton
-              label={chatSafetyBusy ? 'Working…' : 'Report group chat'}
-              variant="outline"
-              fullWidth
-              disabled={chatSafetyBusy}
-              onPress={() => {
-                void (async () => {
-                  setChatSafetyBusy(true);
-                  try {
-                    const report = await submitContentReport({
-                      kind: 'group_chat',
-                      targetId: groupActivityId,
-                      notes:
-                        chatSafetyNotes.trim() ||
-                        `Group chat reported (activity ${groupActivityId}).`,
-                      authUserId,
-                    });
-                    if (!report.ok) {
-                      showAppNotice('Could not send report', report.message);
-                      return;
-                    }
-                    showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
-                    setShowChatSafetyModal(false);
-                  } finally {
-                    setChatSafetyBusy(false);
-                  }
-                })();
-              }}
-            />
-            {groupOtherUsernames.length ? (
-              <Text style={[styles.modalDialogSubtitle, { marginBottom: 0 }]}>
-                Block a participant (hides their messages here and across Pawchio for you)
-              </Text>
-            ) : null}
-            {groupOtherUsernames.map((name) => (
+        <View style={styles.chatSafetyModalContent}>
+          <Text style={styles.modalDialogTitle}>Safety and reporting</Text>
+          <Text style={styles.modalDialogSubtitle}>
+            Flag content for moderator review, or block someone to remove them from your feed and
+            chats right away. Blocks notify the Pawchio team for review within 24 hours.
+          </Text>
+          <InputField
+            value={chatSafetyNotes}
+            onChangeText={setChatSafetyNotes}
+            placeholder="Optional context for your report…"
+            multiline
+            numberOfLines={3}
+          />
+          {chatPanel === 'buddy' && selectedBuddyThread ? (
+            <View style={styles.dialogStack}>
               <AppButton
-                key={normalizeUsername(name)}
-                label={chatSafetyBusy ? 'Please wait…' : `Block ${name}`}
+                label={chatSafetyBusy ? 'Working…' : 'Flag user (report only)'}
+                variant="outline"
+                fullWidth
+                disabled={chatSafetyBusy}
+                onPress={() => {
+                  void (async () => {
+                    const peer = selectedBuddyThread.peerUsername.trim();
+                    if (!peer) {
+                      return;
+                    }
+                    setChatSafetyBusy(true);
+                    try {
+                      const report = await submitContentReport({
+                        kind: 'buddy_chat',
+                        targetId: getBuddyChatThreadKey(viewerProfile.username, peer),
+                        reportedUsername: peer,
+                        notes: chatSafetyNotes.trim() || 'Buddy chat flagged.',
+                        authUserId,
+                      });
+                      if (!report.ok) {
+                        showAppNotice('Could not send report', report.message);
+                        return;
+                      }
+                      showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+                      setShowChatSafetyModal(false);
+                    } finally {
+                      setChatSafetyBusy(false);
+                    }
+                  })();
+                }}
+              />
+              <AppButton
+                label={chatSafetyBusy ? 'Working…' : 'Block and report user'}
                 variant="danger"
                 fullWidth
                 disabled={chatSafetyBusy}
                 onPress={() => {
                   void (async () => {
-                    const peer = name.trim();
+                    const peer = selectedBuddyThread.peerUsername.trim();
                     if (!peer) {
                       return;
                     }
                     const confirmed = await confirmAppAction({
-                      title: `Block ${peer}?`,
-                      message:
-                        'Their messages disappear from this chat for you, and Pawchio is notified for review.',
+                      title: 'Block this user?',
+                      message: `${peer} disappears from your feed and chats right away, and our team is notified.`,
                       confirmLabel: 'Block',
                       destructive: true,
                     });
@@ -3087,23 +2997,23 @@ export function BuddyChatTab({
                       const report = await submitContentReport({
                         kind: 'user_block',
                         reportedUsername: peer,
-                        targetId: groupActivityId,
-                        notes:
-                          chatSafetyNotes.trim() ||
-                          `User blocked from group chat (${groupActivityId}).`,
+                        targetId: getBuddyChatThreadKey(viewerProfile.username, peer),
+                        notes: chatSafetyNotes.trim() || 'User blocked from chat.',
                         authUserId,
                       });
                       setShowChatSafetyModal(false);
+                      setBuddyPeer(null);
+                      setContactsPhase('list');
                       if (!report.ok) {
                         showAppNotice(
                           'Blocked on this device',
-                          `${peer} is hidden in this chat. ${report.message}`,
+                          `${peer} is hidden. ${report.message}`,
                         );
                         return;
                       }
                       showAppNotice(
                         'Blocked',
-                        `${peer} is hidden and the Pawchio team was notified.`,
+                        `${peer} is hidden and the Pawchio team was notified for review.`,
                       );
                     } finally {
                       setChatSafetyBusy(false);
@@ -3111,17 +3021,108 @@ export function BuddyChatTab({
                   })();
                 }}
               />
-            ))}
-          </View>
-        ) : null}
-        <AppButton
-          label="Close"
-          variant="outline"
-          fullWidth
-          style={{ marginTop: spacing.md }}
-          disabled={chatSafetyBusy}
-          onPress={() => setShowChatSafetyModal(false)}
-        />
+            </View>
+          ) : null}
+          {chatPanel === 'group' && groupActivityId ? (
+            <View style={styles.dialogStack}>
+              <AppButton
+                label={chatSafetyBusy ? 'Working…' : 'Report group chat'}
+                variant="outline"
+                fullWidth
+                disabled={chatSafetyBusy}
+                onPress={() => {
+                  void (async () => {
+                    setChatSafetyBusy(true);
+                    try {
+                      const report = await submitContentReport({
+                        kind: 'group_chat',
+                        targetId: groupActivityId,
+                        notes:
+                          chatSafetyNotes.trim() ||
+                          `Group chat reported (activity ${groupActivityId}).`,
+                        authUserId,
+                      });
+                      if (!report.ok) {
+                        showAppNotice('Could not send report', report.message);
+                        return;
+                      }
+                      showAppNotice('Report sent', 'Thanks — we review reports within 24 hours.');
+                      setShowChatSafetyModal(false);
+                    } finally {
+                      setChatSafetyBusy(false);
+                    }
+                  })();
+                }}
+              />
+              {groupOtherUsernames.length ? (
+                <Text style={[styles.modalDialogSubtitle, { marginBottom: 0 }]}>
+                  Block a participant (hides their messages here and across Pawchio for you)
+                </Text>
+              ) : null}
+              {groupOtherUsernames.map((name) => (
+                <AppButton
+                  key={normalizeUsername(name)}
+                  label={chatSafetyBusy ? 'Please wait…' : `Block ${name}`}
+                  variant="danger"
+                  fullWidth
+                  disabled={chatSafetyBusy}
+                  onPress={() => {
+                    void (async () => {
+                      const peer = name.trim();
+                      if (!peer) {
+                        return;
+                      }
+                      const confirmed = await confirmAppAction({
+                        title: `Block ${peer}?`,
+                        message:
+                          'Their messages disappear from this chat for you, and Pawchio is notified for review.',
+                        confirmLabel: 'Block',
+                        destructive: true,
+                      });
+                      if (!confirmed) {
+                        return;
+                      }
+                      setChatSafetyBusy(true);
+                      try {
+                        await blockUsername(peer);
+                        const report = await submitContentReport({
+                          kind: 'user_block',
+                          reportedUsername: peer,
+                          targetId: groupActivityId,
+                          notes:
+                            chatSafetyNotes.trim() ||
+                            `User blocked from group chat (${groupActivityId}).`,
+                          authUserId,
+                        });
+                        setShowChatSafetyModal(false);
+                        if (!report.ok) {
+                          showAppNotice(
+                            'Blocked on this device',
+                            `${peer} is hidden in this chat. ${report.message}`,
+                          );
+                          return;
+                        }
+                        showAppNotice(
+                          'Blocked',
+                          `${peer} is hidden and the Pawchio team was notified.`,
+                        );
+                      } finally {
+                        setChatSafetyBusy(false);
+                      }
+                    })();
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+          <AppButton
+            label="Close"
+            variant="outline"
+            fullWidth
+            disabled={chatSafetyBusy}
+            onPress={() => setShowChatSafetyModal(false)}
+          />
+        </View>
       </AppModal>
 
       <AppModal
@@ -5998,6 +5999,10 @@ const styles = StyleSheet.create({
   },
   dialogStack: {
     gap: spacing.sm,
+  },
+  chatSafetyModalContent: {
+    paddingVertical: spacing.xs,
+    gap: spacing.md,
   },
   findCard: {
     padding: spacing.lg,

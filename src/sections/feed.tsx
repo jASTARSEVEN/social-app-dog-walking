@@ -1442,7 +1442,7 @@ export function CreatePostModal({
             onPress={() => void handlePickPhotoFromDevice()}
           />
           <ScrollView
-            style={{ maxHeight: 360 }}
+            style={styles.galleryScroll}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.galleryGrid}
           >
@@ -2039,6 +2039,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
+  },
+  galleryScroll: {
+    maxHeight: 360,
+    marginTop: spacing.md,
   },
   emptyGalleryState: {
     width: '100%',
