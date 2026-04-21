@@ -27,6 +27,7 @@ import {
   Search,
   Send,
   Trash2,
+  X,
   Zap,
   User,
   Users,
@@ -1372,9 +1373,13 @@ export function CreatePostModal({
   const [caption, setCaption] = useState('');
   const [selectedImage, setSelectedImage] = useState<string>();
   const [showGallery, setShowGallery] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   useEffect(() => {
-    if (!visible) setShowGallery(false);
+    if (!visible) {
+      setShowGallery(false);
+      setIsSharing(false);
+    }
   }, [visible]);
 
   const handlePickPhotoFromDevice = async () => {
@@ -1385,6 +1390,7 @@ export function CreatePostModal({
   };
 
   const handleDismiss = () => {
+    if (isSharing) return;
     setCaption('');
     setSelectedImage(undefined);
     setShowGallery(false);
@@ -1392,6 +1398,7 @@ export function CreatePostModal({
   };
 
   const handleShare = async () => {
+    if (isSharing) return;
     const nextCaption = caption.trim();
     if (!nextCaption && !selectedImage) {
       showAppNotice(
@@ -1410,16 +1417,21 @@ export function CreatePostModal({
       return;
     }
 
-    const ok = await Promise.resolve(
-      onCreatePost({
-        caption: captionCheck.text,
-        image: selectedImage,
-      }),
-    );
+    setIsSharing(true);
+    try {
+      const ok = await Promise.resolve(
+        onCreatePost({
+          caption: captionCheck.text,
+          image: selectedImage,
+        }),
+      );
 
-    if (ok) {
-      setCaption('');
-      setSelectedImage(undefined);
+      if (ok) {
+        setCaption('');
+        setSelectedImage(undefined);
+      }
+    } finally {
+      setIsSharing(false);
     }
   };
 
@@ -1474,14 +1486,20 @@ export function CreatePostModal({
     </View>
   ) : null;
 
+  const handleRequestClose = () => {
+    if (isSharing) return;
+    if (showGallery) {
+      setShowGallery(false);
+      return;
+    }
+    handleDismiss();
+  };
+
   return (
     <AppModal
       visible={visible}
       onClose={handleDismiss}
-      onRequestClose={() => {
-        if (showGallery) setShowGallery(false);
-        else handleDismiss();
-      }}
+      onRequestClose={handleRequestClose}
       presentation="sheet"
       overlay={galleryOverlay}
     >
@@ -1490,16 +1508,17 @@ export function CreatePostModal({
           <AppButton
             variant="ghost"
             size="icon"
-            icon={<ChevronRight size={20} color={colors.text} style={{ transform: [{ rotate: '180deg' }] }} />}
-            onPress={handleDismiss}
+            icon={<X size={20} color={colors.text} />}
+            onPress={handleRequestClose}
           />
         }
         title="New Wishlist"
         right={
           <AppButton
-            label="Share"
+            label={isSharing ? 'Sharing...' : 'Share'}
             variant="ghost"
             onPress={handleShare}
+            loading={isSharing}
             textStyle={{ color: colors.primary }}
           />
         }
@@ -1968,6 +1987,9 @@ const styles = StyleSheet.create({
   },
   createContent: {
     gap: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.lg,
   },
   createAuthorRow: {
     flexDirection: 'row',

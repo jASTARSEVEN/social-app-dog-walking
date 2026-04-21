@@ -546,6 +546,7 @@ export default function PawchioApp() {
 
     let postId = `post-${Date.now()}`;
     let newPostAuthorUserId: string | undefined;
+    let postedLocallyDueToConnectivity = false;
 
     if (isSupabaseConfigured && supabaseAuthUserId) {
       newPostAuthorUserId = supabaseAuthUserId;
@@ -576,6 +577,7 @@ export default function PawchioApp() {
           'Posted on this device',
           'Could not reach the server, so this post was saved locally in your feed. It will sync when your connection is working again.',
         );
+        postedLocallyDueToConnectivity = true;
       } else {
         postId = result.id;
       }
@@ -600,6 +602,9 @@ export default function PawchioApp() {
       ...current,
       posts: current.posts + 1,
     }));
+    if (!postedLocallyDueToConnectivity) {
+      showAppNotice('Post shared', 'Your status is now visible in your feed.');
+    }
     setActiveTab('home');
     setShowCreateModal(false);
     return true;
