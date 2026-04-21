@@ -14,7 +14,19 @@ begin
 end;
 $$;
 
-drop trigger if exists on_post_delete_decrement_user_posts on public.posts;
+do $$
+begin
+  if exists (
+    select 1
+    from pg_trigger
+    where tgname = 'on_post_delete_decrement_user_posts'
+      and tgrelid = 'public.posts'::regclass
+      and not tgisinternal
+  ) then
+    drop trigger on_post_delete_decrement_user_posts on public.posts;
+  end if;
+end
+$$;
 
 create trigger on_post_delete_decrement_user_posts
   after delete on public.posts
